@@ -1,0 +1,32 @@
+{
+  "$comment": "Pinned server binaries for WP Dock (macOS arm64). Run `npm run fetch-binaries` after changing a version.",
+  "php": {
+    "versions": ["8.3.32"],
+    "url": "https://dl.static-php.dev/static-php-cli/bulk/php-{version}-{kind}-macos-aarch64.tar.gz"
+  },
+  "mysql": {
+    "version": "8.4.13",
+    "urls": [
+      "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-{version}-macos15-arm64.tar.gz",
+      "https://cdn.mysql.com/archives/mysql-8.4/mysql-{version}-macos15-arm64.tar.gz"
+    ]
+  },
+  "caddy": {
+    "version": "2.11.9",
+    "url": "https://github.com/caddyserver/caddy/releases/download/v{version}/caddy_{version}_mac_arm64.tar.gz",
+    "checksums": "https://github.com/caddyserver/caddy/releases/download/v{version}/caddy_{version}_checksums.txt"
+  },
+  "mailpit": {
+    "version": "1.34.1",
+    "url": "https://github.com/axllent/mailpit/releases/download/v{version}/mailpit-darwin-arm64.tar.gz"
+  },
+  "wpcli": {
+    "version": "3.0.1",
+    "url": "https://github.com/wp-cli/wp-cli/releases/download/v{version}/wp-cli-{version}.phar",
+    "sha512": "https://github.com/wp-cli/wp-cli/releases/download/v{version}/wp-cli-{version}.phar.sha512"
+  },
+  "adminer": {
+    "version": "6.3.2",
+    "url": "https://github.com/vrana/adminer/releases/download/v{version}/adminer-{version}-mysql-en.php"
+  }
+}

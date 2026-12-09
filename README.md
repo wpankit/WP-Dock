@@ -624,11 +624,37 @@ how the bundled binaries are fetched, verified and signed, see
 
 ## Roadmap
 
+**Installing and updating**
+
 - Signed and notarized releases (no "Open Anyway" step)
 - Auto-update
-- Multisite (subdomain and subdirectory), including migrating multisite sites from Local
-- All-in-One WP Migration `.wpress` imports
 - Intel (x86_64) Macs
+
+**Moving sites in and out**
+
+- All-in-One WP Migration `.wpress` imports
+- Pull from and push to a live site over SSH: files and database, with the URLs rewritten, on any host
+- Multisite (subdomain and subdirectory), including migrating multisite sites from Local
+
+**Sharing**
+
+- A temporary public link to a site, for client reviews, without deploying it anywhere
+
+**AI tools (Claude)**
+
+- Each site's own WordPress abilities (WordPress's Abilities API and its MCP Adapter), so Claude can
+  use what the site's plugins offer, not just WP Dock's tools
+- Undo everything Claude changed in a session: a database checkpoint when the session starts, and a
+  list of the files it changed
+- Scaffolding: new plugins, blocks, themes and test setups
+
+**Blueprints**
+
+- WordPress Playground's `blueprint.json` format, so the same blueprint works in Playground, Studio
+  by WordPress.com and WP Dock
+
+**Debugging**
+
 - Xdebug for PHP 8.0 (needs a non-stripped static PHP 8.0 build)
 
 Ideas and votes are welcome in [issues](https://github.com/wpankit/WP-Dock/issues).

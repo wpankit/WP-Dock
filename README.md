@@ -593,8 +593,9 @@ WP Dock has no accounts, no analytics and no telemetry. It only goes online to:
 - install the plugins and theme a blueprint names, from WordPress.org, and, when you save a site as a
   settings blueprint, ask `api.wordpress.org` which of its active plugins and theme it hosts (only
   their slugs are sent);
-- download a PHP version (`dl.static-php.dev`) or MySQL version (`cdn.mysql.com`) the first time a
-  site needs one that isn't bundled.
+- download a PHP or MySQL version the first time a site needs one that isn't bundled: PHP 8.x from
+  `dl.static-php.dev`, MySQL 8.x from `cdn.mysql.com`, and PHP 7.4 and MySQL 5.7, which WP Dock
+  builds itself, from WP Dock's own releases on GitHub (`github.com/wpankit/WP-Dock`).
 
 Your sites, databases and logs stay on your Mac. The AI tools only work through a local socket, and
 only when you've connected an AI app yourself.

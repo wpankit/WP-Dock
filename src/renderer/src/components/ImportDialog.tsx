@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import type { AppState, WpressInfo } from '../../../shared/types'
+import type { AppState, LiveInfo, WpressInfo } from '../../../shared/types'
 import { EnvFields, Modal, defaultEnv, errMsg, formatBytes, slugPreview, hostSuffix } from './common'
+import { LiveFields, liveDraft, toConnection } from './LiveFields'
 
 interface Props {
   state: AppState
@@ -25,6 +26,10 @@ function suggestName(file: string, homeUrl = ''): string {
 }
 
 export function ImportDialog({ state, onClose, onCreated }: Props) {
+  const [source, setSource] = useState<'file' | 'live'>('file')
+  const [live, setLive] = useState(liveDraft())
+  const [liveInfo, setLiveInfo] = useState<LiveInfo | null>(null)
+  const [uploads, setUploads] = useState(true)
   const [name, setName] = useState('')
   const [env, setEnv] = useState(defaultEnv(state))
   const [zipPath, setZip] = useState('')
@@ -70,12 +75,23 @@ export function ImportDialog({ state, onClose, onCreated }: Props) {
         .filter(Boolean)
         .join(' · ')
     : ''
-  const blocked = !!wpress?.problem || reading
+  const blocked = source === 'file' ? !zipPath || !!wpress?.problem || reading : !liveInfo
+
+  const onLiveChecked = (info: LiveInfo | null) => {
+    setLiveInfo(info)
+    if (!info) return
+    setEnv((e) => ({ ...e, ...info.suggested }))
+    if (!name && info.homeUrl) setName(suggestName('', info.homeUrl))
+  }
 
   const submit = async () => {
     setSubmitting(true)
     setError(null)
     try {
+      if (source === 'live') {
+        onCreated(await window.wpdock.pullNewSite({ name, ...env, live: toConnection(live), uploads }))
+        return
+      }
       const sql = isWpress(zipPath) ? undefined : sqlPath || undefined
       onCreated(await window.wpdock.importSite({ name, zipPath, sqlPath: sql, ...env }))
     } catch (err) {
@@ -92,29 +108,68 @@ export function ImportDialog({ state, onClose, onCreated }: Props) {
           void submit()
         }}
       >
-        <div className="grid2">
-          <div className="field">
-            <span>Site files</span>
-            <button type="button" className="file-pick" onClick={() => pick('zip')}>
-              {zipPath ? base(zipPath) : 'Choose .zip or .wpress…'}
+        <div className="segmented import-source" role="tablist">
+          {(
+            [
+              ['file', 'Backup file'],
+              ['live', 'Live site (SSH)'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={source === id}
+              className={source === id ? 'active' : ''}
+              onClick={() => {
+                setSource(id)
+                setError(null)
+              }}
+            >
+              {label}
             </button>
-            <small>
-              {reading
-                ? 'Reading the backup…'
-                : from ||
-                  'A .zip of a WordPress folder, just wp-content, or a WP Dock / Local export; or an All-in-One WP Migration backup (.wpress).'}
-            </small>
-          </div>
-          {!isWpress(zipPath) && (
-            <div className="field">
-              <span>Database dump</span>
-              <button type="button" className="file-pick" onClick={() => pick('sql')}>
-                {sqlPath ? base(sqlPath) : 'Choose .sql or .sql.gz…'}
-              </button>
-              <small>Optional when the .zip already contains one.</small>
-            </div>
-          )}
+          ))}
         </div>
+        {source === 'live' ? (
+          <>
+            <LiveFields value={live} onChange={setLive} info={liveInfo} onChecked={onLiveChecked} />
+            <label className="check-row import-uploads">
+              <input type="checkbox" checked={uploads} onChange={(e) => setUploads(e.target.checked)} />
+              <span>
+                Copy uploads
+                <small>
+                  wp-content/uploads
+                  {liveInfo?.uploadsBytes ? ` (${formatBytes(liveInfo.uploadsBytes)})` : ''}. Leave it out for a quicker
+                  copy without media.
+                </small>
+              </span>
+            </label>
+          </>
+        ) : (
+          <div className="grid2">
+            <div className="field">
+              <span>Site files</span>
+              <button type="button" className="file-pick" onClick={() => pick('zip')}>
+                {zipPath ? base(zipPath) : 'Choose .zip or .wpress…'}
+              </button>
+              <small>
+                {reading
+                  ? 'Reading the backup…'
+                  : from ||
+                    'A .zip of a WordPress folder, just wp-content, or a WP Dock / Local export; or an All-in-One WP Migration backup (.wpress).'}
+              </small>
+            </div>
+            {!isWpress(zipPath) && (
+              <div className="field">
+                <span>Database dump</span>
+                <button type="button" className="file-pick" onClick={() => pick('sql')}>
+                  {sqlPath ? base(sqlPath) : 'Choose .sql or .sql.gz…'}
+                </button>
+                <small>Optional when the .zip already contains one.</small>
+              </div>
+            )}
+          </div>
+        )}
         <label className="field">
           <span>Site name</span>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Client site" />
@@ -129,8 +184,8 @@ export function ImportDialog({ state, onClose, onCreated }: Props) {
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={!name.trim() || !zipPath || blocked || submitting}>
-            Import site
+          <button className="btn primary" disabled={!name.trim() || blocked || submitting}>
+            {source === 'live' ? 'Copy site' : 'Import site'}
           </button>
         </div>
       </form>

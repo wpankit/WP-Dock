@@ -1,10 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { Backup } from '../shared/types'
+import type { Backup, Site } from '../shared/types'
 import { fullVersion } from './catalog'
-import { configureWpConfig, humanSize, importDump, rewriteSiteUrl, tablePrefix } from './importer'
+import { configureWpConfig, humanSize, importDump, rewriteSiteUrl, tablePrefix, wpVersionOf } from './importer'
 import { dataPath, sitePaths } from './paths'
+import { wpCli } from './services/php'
 import { cloneDir, type SiteManager } from './sites'
+import type { Task } from './tasks'
 import { run, runOk } from './util/proc'
 
 /** Folder of one site's backups: ~/Library/Application Support/WP Dock/backups/<site>/<backup-id>/ */
@@ -91,37 +93,38 @@ export async function listBackups(id: string): Promise<Backup[]> {
  */
 export function createBackup(m: SiteManager, id: string, label?: string): Promise<void> {
   const site = m.get(id)
-  return m.exclusive(id, () =>
-    m.tasks.run(id, 'Backing up', async (task) => {
-      const backupId = stamp()
-      const dir = path.join(backupsRoot(id), backupId)
-      const tmp = `${dir}.partial`
-      rmSync(tmp, { recursive: true, force: true })
-      mkdirSync(tmp, { recursive: true })
-      try {
-        task.log('Dumping the database…')
-        await m.withDb(site, (db) => db.dump(site.db.name, path.join(tmp, 'database.sql.gz')), task)
-        task.log('Copying files…')
-        await cloneDir(sitePaths(site.path).public, path.join(tmp, 'files'))
-        const size = await folderSize(tmp)
-        const meta: Omit<Backup, 'id'> = {
-          createdAt: new Date().toISOString(),
-          label: label?.trim() || 'Manual backup',
-          size,
-        }
-        writeFileSync(
-          path.join(tmp, 'backup.json'),
-          JSON.stringify({ ...meta, url: m.siteUrl(site), php: site.php, mysql: site.mysql }, null, 2),
-        )
-        renameSync(tmp, dir)
-        task.log(`Backup saved (${humanSize(size)})`)
-      } catch (err) {
-        rmSync(tmp, { recursive: true, force: true })
-        throw err
-      }
-      m.changed()
-    }),
-  )
+  return m.exclusive(id, () => m.tasks.run(id, 'Backing up', (task) => writeBackup(m, site, label, task)))
+}
+
+/** The backup itself, for callers that already hold the site's lock (see `exclusive`). */
+async function writeBackup(m: SiteManager, site: Site, label: string | undefined, task: Task): Promise<void> {
+  const backupId = stamp()
+  const dir = path.join(backupsRoot(site.id), backupId)
+  const tmp = `${dir}.partial`
+  rmSync(tmp, { recursive: true, force: true })
+  mkdirSync(tmp, { recursive: true })
+  try {
+    task.log('Dumping the database…')
+    await m.withDb(site, (db) => db.dump(site.db.name, path.join(tmp, 'database.sql.gz')), task)
+    task.log('Copying files…')
+    await cloneDir(sitePaths(site.path).public, path.join(tmp, 'files'))
+    const size = await folderSize(tmp)
+    const meta: Omit<Backup, 'id'> = {
+      createdAt: new Date().toISOString(),
+      label: label?.trim() || 'Manual backup',
+      size,
+    }
+    writeFileSync(
+      path.join(tmp, 'backup.json'),
+      JSON.stringify({ ...meta, url: m.siteUrl(site), php: site.php, mysql: site.mysql }, null, 2),
+    )
+    renameSync(tmp, dir)
+    task.log(`Backup saved (${humanSize(size)})`)
+  } catch (err) {
+    rmSync(tmp, { recursive: true, force: true })
+    throw err
+  }
+  m.changed()
 }
 
 /** Put the site's files and database back to how they were in a backup. */
@@ -203,4 +206,55 @@ export function cloneSite(m: SiteManager, id: string, name: string): string {
       rmSync(dump, { force: true })
     }
   })
+}
+
+// ---- WordPress core update -------------------------------------------------------------------------
+
+/**
+ * Update WordPress core (files and database) to `version`, or the latest release. Plugins and themes
+ * are left alone. With `backup`, a backup is taken first so the update can be undone from Backups.
+ */
+export function updateWordPress(
+  m: SiteManager,
+  id: string,
+  opts: { version?: string; backup?: boolean } = {},
+): Promise<string> {
+  const site = m.get(id)
+  const version = opts.version?.trim()
+  if (version && !/^\d+\.\d+(\.\d+)?$/.test(version))
+    return Promise.reject(new Error(`Not a WordPress version: ${version}`))
+  const status = m.status(id)
+  if (status === 'provisioning' || status === 'busy') {
+    return Promise.reject(new Error('Wait for the current job on this site to finish'))
+  }
+  return m.exclusive(id, () =>
+    m.tasks.run(id, `Updating WordPress${version ? ` to ${version}` : ''}`, async (task) => {
+      const before = wpVersionOf(sitePaths(site.path).public) || site.wpVersion
+      if (opts.backup) {
+        task.log('Backing up first…')
+        await writeBackup(m, site, `Before WordPress ${version || 'update'} (was ${before || 'unknown'})`, task)
+      }
+      const wasRunning = m.status(id) === 'running'
+      m.setStatus(id, 'busy')
+      try {
+        const wp = { sitePath: site.path, php: site.php, mysql: site.mysql, onLine: task.log }
+        await m.withDb(
+          site,
+          async () => {
+            task.log(`Updating from WordPress ${before || '(unknown)'}…`)
+            await wpCli(wp, ['core', 'update', ...(version ? [`--version=${version}`] : [])])
+            task.log('Updating the database…')
+            await wpCli(wp, ['core', 'update-db', ...(site.multisite ? ['--network'] : [])])
+          },
+          task,
+        )
+      } finally {
+        m.setStatus(id, wasRunning ? 'running' : 'stopped')
+      }
+      site.wpVersion = wpVersionOf(sitePaths(site.path).public) || site.wpVersion
+      m.persist()
+      task.log(site.wpVersion === before ? `Already up to date (${before})` : `WordPress ${before} → ${site.wpVersion}`)
+      return site.wpVersion
+    }),
+  )
 }

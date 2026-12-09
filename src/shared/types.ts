@@ -29,7 +29,7 @@ export interface Site {
   ports: { fpm: number; db: number; web: number }
   multisite?: boolean
   createdAt: string
-  source?: 'created' | 'imported' | 'local' | 'clone'
+  source?: 'created' | 'imported' | 'local' | 'clone' | 'blueprint'
   /** Local's site id, for sites migrated from Local. */
   localId?: string
   /** Id of the sidebar folder the site is filed in; none means it's listed on its own. */
@@ -118,6 +118,8 @@ export interface AppState {
   sites: Site[]
   /** In sidebar order. */
   folders: Folder[]
+  /** The starter blueprints first, then the user's own, newest first. */
+  blueprints: Blueprint[]
   runtime: Record<string, SiteRuntime>
   services: Record<ServiceName, ServiceState>
   tasks: TaskState[]
@@ -134,6 +136,70 @@ export interface CreateSiteInput {
   mysql: string
   webServer: WebServer
   wpVersion: string
+  /** Id of the blueprint to set the site up from. */
+  blueprint?: string
+}
+
+/**
+ * What a blueprint sets up on a new site. Every field is optional; anything left out gets WP Dock's
+ * usual default. Plugins and themes are WordPress.org slugs.
+ */
+export interface BlueprintSettings {
+  webServer?: WebServer
+  php?: string
+  mysql?: string
+  /** "latest" or a release such as "6.8". */
+  wordpress?: string
+  https?: boolean
+  xdebug?: boolean
+  /** WP_DEBUG on, logging to wp-content/debug.log. */
+  wpDebug?: boolean
+  phpLimits?: Partial<PhpLimits>
+  /** Installed and activated, in this order. */
+  plugins?: string[]
+  /** Installed and activated. */
+  theme?: string
+  /** Permalink structure such as "/%postname%/"; "" for plain links. */
+  permalinks?: string
+  /** A timezone such as "Europe/London" or "UTC". */
+  timezone?: string
+  /** Delete the sample post, page and comment, and the Hello Dolly and Akismet plugins. */
+  cleanStart?: boolean
+  /** Ask search engines not to index the site. */
+  discourageSearch?: boolean
+  /** Sidebar folder new sites go in (made if it doesn't exist). */
+  folder?: string
+}
+
+/**
+ * A recipe for new sites. A "settings" blueprint describes the setup (and can be shared as a JSON
+ * file); a "snapshot" also holds a saved copy of a site's files and database, and new sites start as
+ * that copy.
+ */
+export interface Blueprint {
+  id: string
+  name: string
+  description: string
+  kind: 'settings' | 'snapshot'
+  /** One of WP Dock's starters: it can be duplicated, not changed or deleted. */
+  builtIn?: boolean
+  createdAt: string
+  settings: BlueprintSettings
+  snapshot?: {
+    /** Name of the site it was saved from. */
+    from: string
+    wordpress: string
+    size: number
+    admin: Site['admin']
+  }
+}
+
+export interface BlueprintDraft {
+  /** Set when changing an existing blueprint. */
+  id?: string
+  name: string
+  description: string
+  settings: BlueprintSettings
 }
 
 export interface ImportSiteInput {
@@ -161,6 +227,13 @@ export interface LocalSite {
   alreadyMigrated: boolean
   /** Local group the site is in (not the default one); it's migrated into a folder of the same name. */
   group?: string
+}
+
+export interface LocalBatch {
+  /** WP Dock ids of the sites being migrated, in order. */
+  started: string[]
+  /** Sites that couldn't be queued, with the reason. */
+  skipped: { name: string; reason: string }[]
 }
 
 export interface SiteChanges {
@@ -197,6 +270,8 @@ export interface WpDockApi {
   importSite(input: ImportSiteInput): Promise<string>
   localSites(): Promise<LocalSite[]>
   migrateFromLocal(localId: string): Promise<string>
+  /** Queue several Local sites; they're copied one at a time. */
+  migrateManyFromLocal(localIds: string[]): Promise<LocalBatch>
   cloneSite(id: string, name: string): Promise<string>
   startSite(id: string): Promise<void>
   stopSite(id: string): Promise<void>
@@ -228,6 +303,21 @@ export interface WpDockApi {
   revealPath(p: string): Promise<void>
   pickFile(kind: 'zip' | 'sql'): Promise<string | null>
   wpVersions(): Promise<string[]>
+  /** Asks first (with an optional backup); resolves with the new version, or null if cancelled. */
+  updateWordPress(id: string, version?: string): Promise<string | null>
+  /** Create a settings blueprint, or change one (`draft.id`). */
+  saveBlueprint(draft: BlueprintDraft): Promise<Blueprint>
+  /** Save a site's setup (`settings`) or a full copy of it (`snapshot`) as a blueprint. */
+  blueprintFromSite(
+    siteId: string,
+    opts: { name: string; description?: string; kind: Blueprint['kind'] },
+  ): Promise<Blueprint>
+  /** Asks first; resolves false if cancelled. */
+  deleteBlueprint(id: string): Promise<boolean>
+  /** Save a settings blueprint as a .json file; resolves with its path, or null if cancelled. */
+  exportBlueprint(id: string): Promise<string | null>
+  /** Pick a blueprint .json file and add it; resolves null if cancelled. */
+  importBlueprint(): Promise<Blueprint | null>
   dismissTask(id: string): Promise<void>
   createFolder(name: string): Promise<Folder>
   renameFolder(id: string, name: string): Promise<void>

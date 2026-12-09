@@ -17,8 +17,11 @@ import type { LogKind, McpInfo, Site, SiteChanges, WebServer } from '../shared/t
 import { environment } from './catalog'
 import { dataDir, dataPath, sitePaths } from './paths'
 import { wpCli } from './services/php'
-import { createBackup, listBackups } from './site-ops'
+import { compareWpVersions } from '../shared/wp-version'
+import { createBackup, listBackups, updateWordPress } from './site-ops'
 import type { SiteManager } from './sites'
+import { wordpressVersions } from './wp-versions'
+import { blueprintEnv, createSite, findBlueprint } from './blueprints'
 
 /**
  * The connection between WP Dock and AI tools (Claude Desktop, Claude Code, any MCP client).
@@ -197,6 +200,12 @@ function handlers(m: SiteManager): Record<string, Handler> {
           webServers: env.webServers.filter((w) => w.available).map((w) => w.id),
           defaults: env.defaults,
         },
+        blueprints: m.allBlueprints().map((b) => ({
+          name: b.name,
+          kind: b.kind,
+          description: b.description,
+          ...(b.snapshot ? { copyOf: b.snapshot.from } : {}),
+        })),
       }
     },
 
@@ -286,12 +295,16 @@ function handlers(m: SiteManager): Record<string, Handler> {
       const webServer = String(p.web_server ?? env.defaults.webServer) as WebServer
       if (!WEB_SERVERS.includes(webServer)) throw new Error(`web_server must be one of ${WEB_SERVERS.join(', ')}`)
       const since = Date.now()
-      const id = m.createSite({
+      // A blueprint supplies the environment unless the call names one.
+      const bp = p.blueprint ? findBlueprint(m, String(p.blueprint)) : null
+      const base = bp ? blueprintEnv(bp, env.defaults) : { ...env.defaults, wpVersion: 'latest' }
+      const id = createSite(m, {
         name,
-        php: String(p.php ?? env.defaults.php),
-        mysql: String(p.mysql ?? env.defaults.mysql),
-        webServer,
-        wpVersion: String(p.wordpress_version ?? 'latest'),
+        php: String(p.php ?? base.php),
+        mysql: String(p.mysql ?? base.mysql),
+        webServer: p.web_server ? webServer : base.webServer,
+        wpVersion: String(p.wordpress_version ?? base.wpVersion),
+        ...(bp ? { blueprint: bp.id } : {}),
       })
       if (p.folder) m.moveSiteToFolder(id, m.findOrCreateFolder(String(p.folder)).id)
       const state = await waitForTask(m, id, since, clamp(p.wait_seconds, 10, 600, 240) * 1000)
@@ -333,6 +346,28 @@ function handlers(m: SiteManager): Record<string, Handler> {
       await createBackup(m, s.id, label)
       const latest = (await listBackups(s.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
       return { site: s.id, backup: latest ?? null, restore: 'Restore it from the Backups tab in WP Dock.' }
+    },
+
+    async update_wordpress(p) {
+      const s = resolveSite(m, p.site)
+      const latest = (await wordpressVersions())[0]
+      const version = p.version ? String(p.version).trim() : latest
+      if (!version) throw new Error("Couldn't reach wordpress.org to find the latest WordPress release")
+      const before = s.wpVersion
+      if (before && compareWpVersions(version, before) <= 0) {
+        if (!p.version) return `${s.name} already runs WordPress ${before}, the latest release.`
+        throw new Error(`${s.name} runs WordPress ${before}; WordPress ${version} isn't newer. WP Dock only updates.`)
+      }
+      const backup = p.backup !== false && p.backup !== 'false'
+      const after = await updateWordPress(m, s.id, { version, backup })
+      return {
+        site: s.id,
+        before: before || null,
+        after,
+        backup: backup
+          ? 'A backup was made first; the user can restore it from the Backups tab.'
+          : 'No backup was made.',
+      }
     },
   }
 }

@@ -13,6 +13,8 @@ interface Props {
   onImport(): void
   onLocal(): void
   onSettings(): void
+  onBlueprints(): void
+  onSaveBlueprint(siteId: string): void
   run: Run
 }
 
@@ -23,7 +25,18 @@ type DropTarget = string | 'out' | null
 
 const SETTLED = new Set(['running', 'stopped', 'error'])
 
-export function Sidebar({ state, selected, onSelect, onNew, onImport, onLocal, onSettings, run }: Props) {
+export function Sidebar({
+  state,
+  selected,
+  onSelect,
+  onNew,
+  onImport,
+  onLocal,
+  onSettings,
+  onBlueprints,
+  onSaveBlueprint,
+  run,
+}: Props) {
   const api = window.wpdock
   const router = state.services.caddy
   const [editing, setEditing] = useState<Editing>(null)
@@ -86,6 +99,8 @@ export function Sidebar({ state, selected, onSelect, onNew, onImport, onLocal, o
         ],
       },
       { type: 'separator' },
+      { id: 'blueprint', label: 'Save as Blueprint…', enabled: status === 'running' || status === 'stopped' },
+      { type: 'separator' },
       { id: 'delete', label: 'Delete Site…', enabled: settled },
     ]
     const pick = await api.showMenu(items)
@@ -108,6 +123,8 @@ export function Sidebar({ state, selected, onSelect, onNew, onImport, onLocal, o
         return run('Show in Finder', () => api.openFolder(site.id))
       case 'new-folder':
         return setEditing({ kind: 'new', siteId: site.id })
+      case 'blueprint':
+        return onSaveBlueprint(site.id)
       case 'delete':
         return run('Delete', () => api.deleteSite(site.id))
     }
@@ -243,6 +260,9 @@ export function Sidebar({ state, selected, onSelect, onNew, onImport, onLocal, o
             From Local
           </button>
         </div>
+        <button className="btn ghost block" onClick={onBlueprints} title="Recipes for setting up new sites">
+          Blueprints
+        </button>
       </div>
       <div className="list-head">
         <span>Sites</span>

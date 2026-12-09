@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import path from 'node:path'
 import type {
   AppState,
+  Blueprint,
   CreateSiteInput,
   Folder,
   ImportSiteInput,
@@ -27,7 +28,7 @@ import {
   isInstalled,
   type RuntimeKind,
 } from './catalog'
-import { importDump, importSiteFiles, rewriteSiteUrl, tablePrefix, updateDbHost } from './importer'
+import { importDump, importSiteFiles, rewriteSiteUrl, tablePrefix, updateDbHost, wpVersionOf } from './importer'
 import { bin, dataPath, hasApache, hasNginx, mysqlPaths, sitePaths, vendorDir } from './paths'
 import { webPortsProblem } from '../shared/ports'
 import { CaddyService, portHolder } from './services/caddy'
@@ -35,7 +36,17 @@ import { MailpitService } from './services/mailpit'
 import { MYSQL_PASSWORD, MYSQL_USER, MysqlServer } from './services/mysql'
 import { DEFAULT_PHP_LIMITS, PhpFpm, validateLimits, wpCli, writeFpmConf, writePhpIni } from './services/php'
 import { SiteWebServer } from './services/webserver'
-import { loadFolders, loadSettings, loadSites, saveFolders, saveSettings, saveSites } from './store'
+import { STARTER_BLUEPRINTS } from './blueprint-starters'
+import {
+  loadBlueprints,
+  loadFolders,
+  loadSettings,
+  loadSites,
+  saveBlueprints,
+  saveFolders,
+  saveSettings,
+  saveSites,
+} from './store'
 import { Task, TaskList } from './tasks'
 import { findFreePort, isPortFree, reapOrphans, run, waitForPort, type ManagedProcess } from './util/proc'
 import { installMuPlugin } from './wp-assets'
@@ -86,6 +97,8 @@ export class SiteManager {
   settings: Settings
   sites: Site[]
   folders: Folder[]
+  /** The user's own blueprints; `allBlueprints()` adds the starters. */
+  blueprints: Blueprint[]
   readonly tasks: TaskList
   httpsTrusted = false
   private runtime: Record<string, SiteRuntime> = {}
@@ -112,6 +125,7 @@ export class SiteManager {
     this.settings = loadSettings()
     this.sites = loadSites()
     this.folders = loadFolders()
+    this.blueprints = loadBlueprints()
     // A site filed in a folder that no longer exists is simply listed on its own.
     const folderIds = new Set(this.folders.map((f) => f.id))
     for (const s of this.sites) if (s.folder && !folderIds.has(s.folder)) delete s.folder
@@ -149,6 +163,7 @@ export class SiteManager {
     return {
       sites: this.sites,
       folders: this.folders,
+      blueprints: this.allBlueprints(),
       runtime: this.runtime,
       services: this.services,
       tasks: this.tasks.items,
@@ -216,6 +231,15 @@ export class SiteManager {
       next.catch(() => {}),
     )
     return next
+  }
+
+  allBlueprints(): Blueprint[] {
+    return [...STARTER_BLUEPRINTS, ...this.blueprints]
+  }
+
+  saveBlueprints() {
+    saveBlueprints(this.blueprints)
+    this.changed()
   }
 
   dismissTask(id: string) {
@@ -438,6 +462,12 @@ export class SiteManager {
       await this.boot()
       const p = sitePaths(site.path)
       if (!existsSync(p.public)) throw new Error(`Site folder is missing: ${site.path}`)
+      // WordPress may have been updated from wp-admin since WP Dock last looked.
+      const onDisk = wpVersionOf(p.public)
+      if (onDisk && onDisk !== site.wpVersion) {
+        site.wpVersion = onDisk
+        this.persist()
+      }
       if (site.webServer === 'nginx' && !hasNginx()) throw new Error('nginx is not installed in this build')
       if (site.webServer === 'apache' && !hasApache()) throw new Error('Apache is not installed in this build')
       await this.ensureRuntimes(site, task)
@@ -689,12 +719,17 @@ export class SiteManager {
    * Shared skeleton for every way a site comes into being (create, import, clone, migrate): reserve
    * the record, make sure runtimes and router are up, run `body`, then start the site. Any failure
    * rolls everything back. Returns the new site's id immediately; progress shows as a task.
+   * With `after`, the work waits for that to settle first (bulk jobs run one site at a time).
    */
-  provision(site: Site, title: string, body: (task: Task) => Promise<void>): string {
+  provision(site: Site, title: string, body: (task: Task) => Promise<void>, after?: Promise<unknown>): string {
     this.sites.push(site)
     this.setStatus(site.id, 'provisioning')
     void this.exclusive(site.id, () =>
       this.tasks.run(site.id, title, async (task) => {
+        if (after) {
+          task.log('Queued: waiting for the sites before it to finish…')
+          await after.catch(() => {})
+        }
         try {
           mkdirSync(site.path, { recursive: true })
           await this.ensureRuntimes(site, task)
@@ -716,10 +751,23 @@ export class SiteManager {
     return site.id
   }
 
-  createSite(input: CreateSiteInput): string {
+  /** Settles once the jobs queued on a site so far (setting it up, say) have finished, whatever their outcome. */
+  settled(id: string): Promise<void> {
+    return this.exclusive(id, async () => {})
+  }
+
+  /**
+   * A new WordPress site. A blueprint passes `extras`: `prepare` adjusts the record before anything is
+   * set up (HTTPS, PHP limits, folder…), `afterInstall` runs once WordPress is installed.
+   */
+  createSite(
+    input: CreateSiteInput,
+    extras: { title?: string; prepare?(site: Site): void; afterInstall?(site: Site, task: Task): Promise<void> } = {},
+  ): string {
     const { name, slug } = this.reserveIdentity(input.name)
-    const site = this.newSiteRecord(name, slug, input, 'created')
-    return this.provision(site, `Creating ${name}`, async (task) => {
+    const site = this.newSiteRecord(name, slug, input, extras.afterInstall ? 'blueprint' : 'created')
+    extras.prepare?.(site)
+    return this.provision(site, extras.title ?? `Creating ${name}`, async (task) => {
       const wp = { sitePath: site.path, php: site.php, mysql: site.mysql, onLine: task.log }
       mkdirSync(sitePaths(site.path).public, { recursive: true })
       const version = input.wpVersion && input.wpVersion !== 'latest' ? [`--version=${input.wpVersion}`] : []
@@ -754,6 +802,7 @@ export class SiteManager {
       await wpCli(wp, ['rewrite', 'structure', '/%postname%/'])
       site.wpVersion = (await wpCli({ ...wp, onLine: undefined }, ['core', 'version'])).stdout.trim()
       task.log(`WordPress ${site.wpVersion} installed at ${site.path}`)
+      await extras.afterInstall?.(site, task)
     })
   }
 

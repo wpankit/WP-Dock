@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { LocalSite, WebServer } from '../shared/types'
+import type { LocalBatch, LocalSite, WebServer } from '../shared/types'
 import { clientBinDir, nearestMysql, nearestPhp } from './catalog'
 import { configureWpConfig, detectAdmin, importDump, rewriteSiteUrl, wpVersionOf } from './importer'
 import { dataPath, hasApache, hasNginx, mysqlPaths, sitePaths } from './paths'
@@ -107,7 +107,7 @@ export async function listLocalSites(m: SiteManager): Promise<LocalSite[]> {
   return out.sort((a, b) => a.name.localeCompare(b.name))
 }
 
-export function migrateFromLocal(m: SiteManager, localId: string): string {
+export function migrateFromLocal(m: SiteManager, localId: string, after?: Promise<unknown>): string {
   const rec = records().find((s) => s.id === localId)
   if (!rec) throw new Error('That site is no longer in Local')
   if (rec.multiSite) throw new Error('Multisite sites cannot be migrated yet')
@@ -134,72 +134,97 @@ export function migrateFromLocal(m: SiteManager, localId: string): string {
   const localPassword = rec.mysql?.password ?? 'root'
   const group = localGroupNames()(rec.id)
 
-  return m.provision(site, `Migrating ${rec.name} from Local`, async (task) => {
-    task.log(`Local site: ${rec.domain} (PHP ${d.php}, MySQL ${d.mysql}, ${d.webServer})`)
-    if (d.php && nearestPhp(d.php) !== d.php.split('.').slice(0, 2).join('.')) {
-      task.log(`PHP ${d.php} isn't available in WP Dock; using PHP ${site.php}`)
-    }
-    task.log("Copying files (APFS clone, Local's copy is not touched)…")
-    await cloneDir(srcPublic, sitePaths(site.path).public)
-    site.wpVersion = wpVersionOf(sitePaths(site.path).public)
+  return m.provision(
+    site,
+    `Migrating ${rec.name} from Local`,
+    async (task) => {
+      task.log(`Local site: ${rec.domain} (PHP ${d.php}, MySQL ${d.mysql}, ${d.webServer})`)
+      if (d.php && nearestPhp(d.php) !== d.php.split('.').slice(0, 2).join('.')) {
+        task.log(`PHP ${d.php} isn't available in WP Dock; using PHP ${site.php}`)
+      }
+      task.log("Copying files (APFS clone, Local's copy is not touched)…")
+      await cloneDir(srcPublic, sitePaths(site.path).public)
+      site.wpVersion = wpVersionOf(sitePaths(site.path).public)
 
-    const statuses = readJson<Record<string, string>>(path.join(localData(), 'site-statuses.json')) ?? {}
-    const runDir = path.join(localData(), 'run', rec.id, 'mysql')
-    const localSocket = path.join(runDir, 'mysqld.sock')
-    const liveOnPort = d.mysqlPort && (await canConnect(d.mysqlPort)) ? d.mysqlPort : undefined
-    const localDataDir = path.join(runDir, 'data')
-    const sqlFallback = path.join(srcRoot, 'app', 'sql', 'local.sql')
+      const statuses = readJson<Record<string, string>>(path.join(localData(), 'site-statuses.json')) ?? {}
+      const runDir = path.join(localData(), 'run', rec.id, 'mysql')
+      const localSocket = path.join(runDir, 'mysqld.sock')
+      const liveOnPort = d.mysqlPort && (await canConnect(d.mysqlPort)) ? d.mysqlPort : undefined
+      const localDataDir = path.join(runDir, 'data')
+      const sqlFallback = path.join(srcRoot, 'app', 'sql', 'local.sql')
 
-    let db
-    if (liveOnPort) {
-      // Local has the site running: take a consistent, read-only dump over TCP.
-      task.log('Local is running this site; taking a read-only dump of its database…')
-      const cnf = dataPath('tmp', `local-${slug}.cnf`)
-      const dump = dataPath('tmp', `local-${slug}.sql.gz`)
-      // Local's MySQL only lets root in over its unix socket (root@localhost with skip-name-resolve).
-      const where = existsSync(localSocket) ? `socket=${localSocket}` : `host=127.0.0.1\nport=${liveOnPort}`
-      mkdirSync(path.dirname(cnf), { recursive: true })
-      writeFileSync(cnf, `[client]\nuser=${localUser}\npassword=${localPassword}\n${where}\n`, { mode: 0o600 })
-      try {
-        await dumpDatabase(
-          path.join(clientBinDir(site.mysql), 'mysqldump'),
-          [`--defaults-file=${cnf}`],
-          site.db.name,
-          dump,
-        )
+      let db
+      if (liveOnPort) {
+        // Local has the site running: take a consistent, read-only dump over TCP.
+        task.log('Local is running this site; taking a read-only dump of its database…')
+        const cnf = dataPath('tmp', `local-${slug}.cnf`)
+        const dump = dataPath('tmp', `local-${slug}.sql.gz`)
+        // Local's MySQL only lets root in over its unix socket (root@localhost with skip-name-resolve).
+        const where = existsSync(localSocket) ? `socket=${localSocket}` : `host=127.0.0.1\nport=${liveOnPort}`
+        mkdirSync(path.dirname(cnf), { recursive: true })
+        writeFileSync(cnf, `[client]\nuser=${localUser}\npassword=${localPassword}\n${where}\n`, { mode: 0o600 })
+        try {
+          await dumpDatabase(
+            path.join(clientBinDir(site.mysql), 'mysqldump'),
+            [`--defaults-file=${cnf}`],
+            site.db.name,
+            dump,
+          )
+          db = await m.startDb(site, task)
+          await db.createDatabase(site.db.name)
+          await importDump(site, db, dump, task)
+        } finally {
+          rmSync(cnf, { force: true })
+          rmSync(dump, { force: true })
+        }
+      } else if (existsSync(path.join(localDataDir, 'mysql'))) {
+        if (statuses[rec.id] === 'running')
+          throw new Error(
+            'Local reports this site as running but its database is not reachable; stop it in Local and try again',
+          )
+        // Site is stopped in Local: clone its data folder and open the copy with our own MySQL server.
+        task.log("Copying the database folder (Local's copy is not touched)…")
+        await cloneDir(localDataDir, mysqlPaths(site.id).data)
+        task.log(`Opening it with MySQL ${site.mysql} (upgrades the copy in place)…`)
+        db = await m.startDb(site, task, localPassword)
+      } else if (existsSync(sqlFallback)) {
+        task.log('No database folder found; importing app/sql/local.sql instead')
         db = await m.startDb(site, task)
         await db.createDatabase(site.db.name)
-        await importDump(site, db, dump, task)
-      } finally {
-        rmSync(cnf, { force: true })
-        rmSync(dump, { force: true })
+        await importDump(site, db, sqlFallback, task)
+      } else {
+        throw new Error("Couldn't find this site's database in Local")
       }
-    } else if (existsSync(path.join(localDataDir, 'mysql'))) {
-      if (statuses[rec.id] === 'running')
-        throw new Error(
-          'Local reports this site as running but its database is not reachable; stop it in Local and try again',
-        )
-      // Site is stopped in Local: clone its data folder and open the copy with our own MySQL server.
-      task.log("Copying the database folder (Local's copy is not touched)…")
-      await cloneDir(localDataDir, mysqlPaths(site.id).data)
-      task.log(`Opening it with MySQL ${site.mysql} (upgrades the copy in place)…`)
-      db = await m.startDb(site, task, localPassword)
-    } else if (existsSync(sqlFallback)) {
-      task.log('No database folder found; importing app/sql/local.sql instead')
-      db = await m.startDb(site, task)
-      await db.createDatabase(site.db.name)
-      await importDump(site, db, sqlFallback, task)
-    } else {
-      throw new Error("Couldn't find this site's database in Local")
-    }
 
-    await configureWpConfig(site, db, task)
-    await rewriteSiteUrl(site, db, m.siteUrl(site), task)
-    site.admin = { user: await detectAdmin(site, rec.oneClickAdminID), password: null, email: '' }
-    task.log(site.admin.user ? `One-click login will use "${site.admin.user}"` : 'No administrator account found')
-    if (group) {
-      site.folder = m.findOrCreateFolder(group).id
-      task.log(`Filed in the "${group}" folder, like its group in Local`)
+      await configureWpConfig(site, db, task)
+      await rewriteSiteUrl(site, db, m.siteUrl(site), task)
+      site.admin = { user: await detectAdmin(site, rec.oneClickAdminID), password: null, email: '' }
+      task.log(site.admin.user ? `One-click login will use "${site.admin.user}"` : 'No administrator account found')
+      if (group) {
+        site.folder = m.findOrCreateFolder(group).id
+        task.log(`Filed in the "${group}" folder, like its group in Local`)
+      }
+    },
+    after,
+  )
+}
+
+/**
+ * Migrate several Local sites. They all show up in the sidebar right away, but are copied one at a
+ * time: each runs its own MySQL server while copying, and one failing doesn't stop the rest.
+ */
+export function migrateManyFromLocal(m: SiteManager, localIds: string[]): LocalBatch {
+  const names = new Map(records().map((r) => [r.id, r.name]))
+  const batch: LocalBatch = { started: [], skipped: [] }
+  let previous: Promise<unknown> | undefined
+  for (const localId of new Set(localIds)) {
+    try {
+      const id = migrateFromLocal(m, localId, previous)
+      batch.started.push(id)
+      previous = m.settled(id)
+    } catch (err) {
+      batch.skipped.push({ name: names.get(localId) ?? localId, reason: (err as Error).message })
     }
-  })
+  }
+  return batch
 }

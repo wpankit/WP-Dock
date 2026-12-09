@@ -6,6 +6,12 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+### Security
+
+- The packaging tools now use minimatch 11.0.8 or later (an npm `overrides` entry), which fixes two
+  moderate advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4). This affects building the app,
+  not the app itself: WP Dock ships no npm packages.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

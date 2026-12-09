@@ -17,6 +17,7 @@ const api: WpDockApi = {
   },
   createSite: (input) => invoke('site:create', input),
   importSite: (input) => invoke('site:import', input),
+  inspectWpress: (file) => invoke('import:inspect-wpress', file),
   localSites: () => invoke('local:list'),
   migrateFromLocal: (localId) => invoke('local:migrate', localId),
   migrateManyFromLocal: (localIds) => invoke('local:migrate-many', localIds),

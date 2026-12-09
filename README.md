@@ -86,7 +86,8 @@ If you use Local today, WP Dock can copy your sites over in one click without to
   copied with APFS clones (instant, no extra disk space) and nothing in Local is changed
 - **Blueprints** to set new sites up your way in one step: the environment, WordPress.org plugins and
   theme, permalinks, timezone and WP_DEBUG, or a full snapshot of a site to start from
-- **Import** a `.zip` of a site with its SQL dump, from WP Dock, Local or any host
+- **Import** a `.zip` of a site with its SQL dump, from WP Dock, Local or any host, or an
+  **All-in-One WP Migration** backup (`.wpress`), with no upload size limit
 - **Export** a site as a zip that imports back into WP Dock or onto any host
 - **Backups** with one-click restore, **automatic daily or weekly backups**, quick **database
   checkpoints** to roll back to, and **clones** for trying risky changes
@@ -334,6 +335,14 @@ now. It works on stopped sites too: WP Dock starts just the database for the job
   separate file. WP Dock finds the WordPress root, points `wp-config.php` at the local database
   (creating one if the zip has none, and downloading core if only `wp-content` was zipped), streams
   the dump into MySQL, and rewrites the old URL to the local one.
+- **All-in-One WP Migration backups** (`.wpress`): choose the file under **Import**. WP Dock reads it
+  first and shows which site it came from, then picks the nearest PHP and MySQL versions to the ones
+  the site ran. It unpacks `wp-content`, downloads the same WordPress version, imports the database
+  with the site's table prefix, switches the theme and active plugins back on, and rewrites the URLs.
+  There's no upload size limit, and nothing is installed in the site. Each file is checked against
+  the checksum in the backup when the backup has one (plugin version 7 and later). The object and
+  page cache drop-ins (`object-cache.php`, `advanced-cache.php`, `db.php`) are left out, since they
+  need the live server. Password-protected and multisite backups can't be imported yet.
 - **Export** (Overview → Export): a zip with `public/` (the WordPress files), `database.sql` and
   `wpdock-site.json`. It imports straight back into WP Dock, or onto any host by hand.
 - **Backups** tab: **Back up now** saves the files (an APFS clone) and a gzipped dump under
@@ -627,7 +636,6 @@ how the bundled binaries are fetched, verified and signed, see
 - Signed and notarized releases (no "Open Anyway" step)
 - Auto-update
 - Multisite (subdomain and subdirectory), including migrating multisite sites from Local
-- All-in-One WP Migration `.wpress` imports
 - Intel (x86_64) Macs
 - Xdebug for PHP 8.0 (needs a non-stripped static PHP 8.0 build)
 

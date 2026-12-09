@@ -223,9 +223,25 @@ export interface ImportSiteInput {
   php: string
   mysql: string
   webServer: WebServer
+  /** A .zip of the site files, or an All-in-One WP Migration backup (.wpress). */
   zipPath: string
-  /** Optional when the zip already contains a .sql dump (WP Dock and Local exports do). */
+  /** Optional when the zip already contains a .sql dump (WP Dock and Local exports do). Not used for .wpress. */
   sqlPath?: string
+}
+
+/** What an All-in-One WP Migration backup (.wpress) says about its site, read before importing it. */
+export interface WpressInfo {
+  homeUrl: string
+  wpVersion: string
+  phpVersion: string
+  mysqlVersion: string
+  /** Files in wp-content, and their total size in bytes. */
+  files: number
+  bytes: number
+  /** The nearest PHP and MySQL versions WP Dock has. */
+  suggested: { php: string; mysql: string }
+  /** Why it can't be imported, if it can't. */
+  problem: string | null
 }
 
 export interface LocalSite {
@@ -332,6 +348,7 @@ export interface WpDockApi {
   onSelectSite(cb: (id: string) => void): () => void
   createSite(input: CreateSiteInput): Promise<string>
   importSite(input: ImportSiteInput): Promise<string>
+  inspectWpress(file: string): Promise<WpressInfo>
   localSites(): Promise<LocalSite[]>
   migrateFromLocal(localId: string): Promise<string>
   /** Queue several Local sites; they're copied one at a time. */

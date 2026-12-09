@@ -30,7 +30,15 @@ import {
   isInstalled,
   type RuntimeKind,
 } from './catalog'
-import { importDump, importSiteFiles, rewriteSiteUrl, tablePrefix, updateDbHost, wpVersionOf } from './importer'
+import {
+  importDump,
+  importSiteFiles,
+  importWpress,
+  rewriteSiteUrl,
+  tablePrefix,
+  updateDbHost,
+  wpVersionOf,
+} from './importer'
 import { adminerIndexPhp } from './adminer'
 import { bin, dataPath, hasApache, hasNginx, mysqlPaths, sitePaths, vendorDir } from './paths'
 import { webPortsProblem } from '../shared/ports'
@@ -53,6 +61,7 @@ import {
 import { Task, TaskList } from './tasks'
 import { findFreePort, isPortFree, reapOrphans, run, waitForPort, type ManagedProcess } from './util/proc'
 import { installMuPlugin } from './wp-assets'
+import { isWpress } from './wpress'
 
 const RESERVED_SLUGS = new Set(['adminer', 'mail', 'www', 'wpdock'])
 
@@ -845,21 +854,19 @@ export class SiteManager {
     ] as const) {
       if (f && !existsSync(f)) throw new Error(`${label} not found: ${f}`)
     }
-    if (!input.zipPath) throw new Error('Choose a .zip of the site files')
+    if (!input.zipPath) throw new Error('Choose a .zip or .wpress backup of the site')
     const site = this.newSiteRecord(name, slug, input, 'imported')
     site.admin = { user: '', password: null, email: '' }
     return this.provision(site, `Importing ${name}`, async (task) => {
       task.log(`Starting MySQL ${site.mysql}…`)
       const db = await this.startDb(site, task)
       await db.createDatabase(site.db.name)
-      await importSiteFiles({
-        site,
-        zipPath: input.zipPath,
-        sqlPath: input.sqlPath,
-        newUrl: this.siteUrl(site),
-        mysql: db,
-        task,
-      })
+      const newUrl = this.siteUrl(site)
+      if (isWpress(input.zipPath)) {
+        await importWpress({ site, wpressPath: input.zipPath, newUrl, mysql: db, task })
+      } else {
+        await importSiteFiles({ site, zipPath: input.zipPath, sqlPath: input.sqlPath, newUrl, mysql: db, task })
+      }
     })
   }
 

@@ -79,7 +79,7 @@ export async function listBackups(id: string): Promise<Backup[]> {
     if (!existsSync(metaFile)) continue
     try {
       const meta = JSON.parse(readFileSync(metaFile, 'utf8')) as Omit<Backup, 'id'>
-      out.push({ ...meta, id: name })
+      out.push({ ...meta, kind: meta.kind === 'database' ? 'database' : 'full', id: name })
     } catch {
       /* unreadable backup; skip */
     }
@@ -91,14 +91,43 @@ export async function listBackups(id: string): Promise<Backup[]> {
  * A backup is an APFS clone of the site's files (instant, and shares disk blocks until files change)
  * plus a gzipped database dump.
  */
-export function createBackup(m: SiteManager, id: string, label?: string): Promise<void> {
+export function createBackup(
+  m: SiteManager,
+  id: string,
+  label?: string,
+  opts: { auto?: boolean } = {},
+): Promise<string> {
   const site = m.get(id)
-  return m.exclusive(id, () => m.tasks.run(id, 'Backing up', (task) => writeBackup(m, site, label, task)))
+  return m.exclusive(id, () =>
+    m.tasks.run(id, opts.auto ? 'Automatic backup' : 'Backing up', (task) =>
+      writeBackup(m, site, label, task, { auto: opts.auto }),
+    ),
+  )
 }
 
-/** The backup itself, for callers that already hold the site's lock (see `exclusive`). */
-async function writeBackup(m: SiteManager, site: Site, label: string | undefined, task: Task): Promise<void> {
-  const backupId = stamp()
+/** A database checkpoint: just a gzipped dump, so it takes seconds. Restore it like any backup. */
+export function createCheckpoint(m: SiteManager, id: string, label?: string): Promise<string> {
+  const site = m.get(id)
+  return m.exclusive(id, () =>
+    m.tasks.run(id, 'Saving a database checkpoint', (task) => writeBackup(m, site, label, task, { kind: 'database' })),
+  )
+}
+
+/**
+ * The backup itself, for callers that already hold the site's lock (see `exclusive`). A `database`
+ * backup (a checkpoint) skips the files.
+ */
+export async function writeBackup(
+  m: SiteManager,
+  site: Site,
+  label: string | undefined,
+  task: Task,
+  opts: { kind?: Backup['kind']; auto?: boolean } = {},
+): Promise<string> {
+  const kind = opts.kind ?? 'full'
+  // Two backups in the same second (a checkpoint right after a backup) get distinct folders.
+  let backupId = stamp()
+  for (let n = 2; existsSync(path.join(backupsRoot(site.id), backupId)); n++) backupId = `${stamp()}-${n}`
   const dir = path.join(backupsRoot(site.id), backupId)
   const tmp = `${dir}.partial`
   rmSync(tmp, { recursive: true, force: true })
@@ -106,44 +135,75 @@ async function writeBackup(m: SiteManager, site: Site, label: string | undefined
   try {
     task.log('Dumping the database…')
     await m.withDb(site, (db) => db.dump(site.db.name, path.join(tmp, 'database.sql.gz')), task)
-    task.log('Copying files…')
-    await cloneDir(sitePaths(site.path).public, path.join(tmp, 'files'))
+    if (kind === 'full') {
+      task.log('Copying files…')
+      await cloneDir(sitePaths(site.path).public, path.join(tmp, 'files'))
+    }
     const size = await folderSize(tmp)
     const meta: Omit<Backup, 'id'> = {
       createdAt: new Date().toISOString(),
-      label: label?.trim() || 'Manual backup',
+      label: label?.trim() || (kind === 'database' ? 'Database checkpoint' : 'Manual backup'),
       size,
+      kind,
+      ...(opts.auto ? { auto: true } : {}),
     }
     writeFileSync(
       path.join(tmp, 'backup.json'),
       JSON.stringify({ ...meta, url: m.siteUrl(site), php: site.php, mysql: site.mysql }, null, 2),
     )
     renameSync(tmp, dir)
-    task.log(`Backup saved (${humanSize(size)})`)
+    task.log(`${kind === 'database' ? 'Checkpoint' : 'Backup'} saved (${humanSize(size)})`)
   } catch (err) {
     rmSync(tmp, { recursive: true, force: true })
     throw err
   }
   m.changed()
+  return backupId
 }
 
-/** Put the site's files and database back to how they were in a backup. */
-export function restoreBackup(m: SiteManager, id: string, backupId: string): Promise<void> {
+/** Keep the newest `keep` automatic backups and delete the rest. Manual backups and checkpoints are never touched. */
+export async function pruneAutoBackups(id: string, keep: number): Promise<number> {
+  const old = (await listBackups(id)).filter((b) => b.auto).slice(Math.max(1, keep))
+  for (const b of old) rmSync(path.join(backupsRoot(id), path.basename(b.id)), { recursive: true, force: true })
+  return old.length
+}
+
+/**
+ * Put the site's files and database back to how they were in a backup (or just the database, for a
+ * checkpoint). With `saveFirst`, the current state is saved the same way first, so the restore can be undone.
+ */
+export function restoreBackup(
+  m: SiteManager,
+  id: string,
+  backupId: string,
+  opts: { saveFirst?: boolean } = {},
+): Promise<string | null> {
   const site = m.get(id)
   const dir = path.join(backupsRoot(id), path.basename(backupId))
   if (!existsSync(path.join(dir, 'backup.json'))) return Promise.reject(new Error('Backup not found'))
+  const meta = JSON.parse(readFileSync(path.join(dir, 'backup.json'), 'utf8')) as Partial<Backup>
+  const filesToo = meta.kind !== 'database'
   return m.exclusive(id, () =>
-    m.tasks.run(id, 'Restoring a backup', async (task) => {
+    m.tasks.run(id, filesToo ? 'Restoring a backup' : 'Rolling back the database', async (task) => {
+      let saved: string | null = null
+      if (opts.saveFirst) {
+        task.log('Saving the current state first…')
+        saved = await writeBackup(m, site, `Before restoring “${meta.label ?? 'a backup'}”`, task, {
+          kind: filesToo ? 'full' : 'database',
+        })
+      }
       const wasRunning = m.status(id) === 'running'
       const p = sitePaths(site.path)
       const previous = `${p.public}.before-restore`
       try {
         m.setStatus(id, 'busy')
-        task.log('Restoring files…')
-        rmSync(previous, { recursive: true, force: true })
-        await cloneDir(path.join(dir, 'files'), `${p.public}.restoring`)
-        renameSync(p.public, previous)
-        renameSync(`${p.public}.restoring`, p.public)
+        if (filesToo) {
+          task.log('Restoring files…')
+          rmSync(previous, { recursive: true, force: true })
+          await cloneDir(path.join(dir, 'files'), `${p.public}.restoring`)
+          renameSync(p.public, previous)
+          renameSync(`${p.public}.restoring`, p.public)
+        }
         await m.withDb(
           site,
           async (db) => {
@@ -158,7 +218,8 @@ export function restoreBackup(m: SiteManager, id: string, backupId: string): Pro
           task,
         )
         rmSync(previous, { recursive: true, force: true })
-        task.log('Backup restored')
+        task.log(filesToo ? 'Backup restored' : 'Database rolled back')
+        return saved
       } catch (err) {
         if (existsSync(previous) && !existsSync(p.public)) renameSync(previous, p.public)
         throw err

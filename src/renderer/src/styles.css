@@ -1627,3 +1627,127 @@ button.folder-head:hover {
   border-color: var(--teal);
   background: rgb(20 184 166 / 6%);
 }
+
+/* ---- plugins & themes ---- */
+.env-chips button.chip-update {
+  font: inherit;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.env-chips button.chip-update:hover {
+  background: rgb(245 158 11 / 24%);
+}
+
+.tab-count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgb(245 158 11 / 16%);
+  color: var(--amber);
+}
+
+.tag.update {
+  background: rgb(245 158 11 / 14%);
+  color: var(--amber);
+}
+
+.ext-table {
+  table-layout: fixed;
+}
+
+.ext-table td:nth-child(1) {
+  width: 44%;
+}
+
+.ext-table td:nth-child(2) {
+  width: 18%;
+}
+
+.ext-table td:nth-child(3) {
+  width: 15%;
+}
+
+.ext-table td:nth-child(1) strong,
+.ext-table td:nth-child(1) div {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ext-version {
+  white-space: nowrap;
+}
+
+.ext-version .tag {
+  margin-left: 6px;
+}
+
+.check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.check-inline input {
+  margin: 0;
+  accent-color: var(--teal);
+}
+
+.banner.note {
+  background: var(--code-bg);
+  color: var(--muted);
+}
+
+/* ---- backups ---- */
+.auto-backup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.auto-backup strong {
+  font-weight: 600;
+}
+
+.auto-backup select,
+.auto-backup input {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 3px 6px;
+}
+
+.auto-backup input {
+  width: 56px;
+}
+
+.auto-backup .muted {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+
+.backup-kind {
+  white-space: nowrap;
+}
+
+.backup-kind .tag + .tag {
+  margin-left: 4px;
+}

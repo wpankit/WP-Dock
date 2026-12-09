@@ -28,6 +28,16 @@ export function App() {
     return window.wpdock.onState(setState)
   }, [])
 
+  // "Show in WP Dock" in the menu bar.
+  useEffect(
+    () =>
+      window.wpdock.onSelectSite((id) => {
+        setDialog(null)
+        setSelected(id)
+      }),
+    [],
+  )
+
   // Keep a valid selection as sites come and go.
   useEffect(() => {
     if (!state) return

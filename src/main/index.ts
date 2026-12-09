@@ -6,6 +6,7 @@ import type {
   Blueprint,
   BlueprintDraft,
   CreateSiteInput,
+  ExtensionRef,
   ImportSiteInput,
   LogKind,
   MenuItemSpec,
@@ -20,13 +21,16 @@ import {
   importBlueprintFile,
   saveBlueprint,
 } from './blueprints'
+import { AutoBackups } from './auto-backups'
 import { addToClaudeDesktop, ControlServer, mcpInfo } from './control'
+import { checkUpdatesLater, listExtensions, setExtensionActive, updateExtensions } from './extensions'
 import { isCaTrusted, trustCa } from './https'
 import { dataDir } from './paths'
 import { listLocalSites, migrateFromLocal, migrateManyFromLocal } from './local-migration'
 import {
   cloneSite,
   createBackup,
+  createCheckpoint,
   deleteBackup,
   exportSite,
   listBackups,
@@ -36,6 +40,7 @@ import {
 import { openSiteShell } from './site-shell'
 import { SiteManager, slugify } from './sites'
 import { saveSettings } from './store'
+import { MenuBar } from './tray'
 import { run } from './util/proc'
 import { wordpressVersions } from './wp-versions'
 
@@ -50,6 +55,24 @@ app.setPath('sessionData', path.join(app.getPath('userData'), 'Chromium'))
 let win: BrowserWindow | null = null
 let manager: SiteManager
 let control: ControlServer
+let autoBackups: AutoBackups
+let menuBar: MenuBar
+
+/** Bring the window back (making it again if it was closed), optionally showing one site. */
+function showWindow(siteId?: string) {
+  const send = () => siteId && win?.webContents.send('app:select-site', siteId)
+  if (!win) {
+    createWindow()
+    // Give the page a moment to subscribe before asking it to select the site.
+    win!.webContents.once('did-finish-load', () => setTimeout(send, 400))
+  } else {
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    send()
+  }
+  app.focus({ steal: true })
+}
 
 function createWindow() {
   win = new BrowserWindow({
@@ -251,18 +274,30 @@ function registerIpc() {
   handle('mcp:add-claude-desktop', () => addToClaudeDesktop())
 
   handle('backup:list', (id: string) => listBackups(id))
-  handle('backup:create', (id: string, label?: string) => createBackup(manager, id, label))
+  handle('backup:create', async (id: string, label?: string) => void (await createBackup(manager, id, label)))
+  handle('backup:checkpoint', async (id: string, label?: string) => void (await createCheckpoint(manager, id, label)))
+  handle('backup:auto', (id: string, plan: unknown) => autoBackups.set(id, plan))
   handle('backup:restore', async (id: string, backupId: string) => {
     const site = manager.get(id)
     const backup = (await listBackups(id)).find((b) => b.id === backupId)
     if (!backup) throw new Error('Backup not found')
-    const ok = await confirm(
-      `Restore ${site.name} to ${new Date(backup.createdAt).toLocaleString()}?`,
-      "The site's current files and database are replaced by the backup. Make a backup first if you want to keep them.",
-      'Restore',
-    )
-    if (!ok) return false
-    await restoreBackup(manager, id, backupId)
+    const dbOnly = backup.kind === 'database'
+    const { response, checkboxChecked } = await dialog.showMessageBox(win!, {
+      type: 'warning',
+      buttons: [dbOnly ? 'Roll back' : 'Restore', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      message: dbOnly
+        ? `Roll ${site.name}'s database back to ${new Date(backup.createdAt).toLocaleString()}?`
+        : `Restore ${site.name} to ${new Date(backup.createdAt).toLocaleString()}?`,
+      detail: dbOnly
+        ? `The database is replaced by the checkpoint “${backup.label}”. Files aren't touched.`
+        : "The site's current files and database are replaced by the backup.",
+      checkboxLabel: dbOnly ? 'Save a checkpoint of the current database first' : 'Back up the current site first',
+      checkboxChecked: true,
+    })
+    if (response !== 0) return false
+    await restoreBackup(manager, id, backupId, { saveFirst: checkboxChecked })
     return true
   })
   handle('backup:delete', async (id: string, backupId: string) => {
@@ -377,6 +412,18 @@ function registerIpc() {
   })
 
   handle('wp:versions', () => wordpressVersions())
+  handle('ext:list', (id: string, refresh?: boolean) => listExtensions(manager, id, !!refresh))
+  handle('ext:update', (id: string, items: ExtensionRef[], backup: boolean) =>
+    updateExtensions(manager, id, items, { backup: !!backup }),
+  )
+  handle('ext:active', (id: string, ref: ExtensionRef, on: boolean) => setExtensionActive(manager, id, ref, !!on))
+  handle('settings:menu-bar', (opts: { show: boolean; keepRunning: boolean }) => {
+    manager.settings.menuBar = !!opts?.show
+    manager.settings.keepRunningInMenuBar = !!opts?.keepRunning
+    saveSettings(manager.settings)
+    menuBar.apply(manager.settings.menuBar)
+    manager.changed()
+  })
   handle('wp:update', async (id: string, version?: string) => {
     const site = manager.get(id)
     const target = version || (await wordpressVersions())[0]
@@ -402,6 +449,11 @@ app.whenReady().then(() => {
   manager = new SiteManager()
   control = new ControlServer(manager)
   manager.onChange(() => win?.webContents.send('state:changed', manager.snapshot()))
+  manager.onStarted((id) => checkUpdatesLater(manager, id))
+  autoBackups = new AutoBackups(manager)
+  autoBackups.start()
+  menuBar = new MenuBar(manager, { open: showWindow, quit: () => app.quit() })
+  menuBar.apply(manager.settings.menuBar)
   if (manager.settings.aiAccess) {
     control.start().catch((err) => console.error('[wp-dock] AI tools connection not started:', err.message))
   }
@@ -429,14 +481,19 @@ app.on('activate', () => {
   if (!win) createWindow()
 })
 
-// Closing the window quits: every server WP Dock started is stopped cleanly first.
-app.on('window-all-closed', () => app.quit())
+// Closing the window quits (every server WP Dock started is stopped cleanly first), unless the user
+// chose to keep WP Dock running in the menu bar.
+app.on('window-all-closed', () => {
+  if (manager?.settings.keepRunningInMenuBar && menuBar?.visible) return
+  app.quit()
+})
 
 let quitting = false
 app.on('before-quit', (e) => {
   if (quitting || !manager) return
   e.preventDefault()
   quitting = true
+  autoBackups?.stop()
   void control?.stop()
   manager
     .shutdown()

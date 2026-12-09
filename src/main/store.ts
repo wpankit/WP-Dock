@@ -41,6 +41,8 @@ export function loadSettings(): Settings {
       ]),
     ) as Settings['ports'],
     aiAccess: saved.aiAccess !== false,
+    menuBar: saved.menuBar !== false,
+    keepRunningInMenuBar: saved.keepRunningInMenuBar === true,
   }
   if (!existsSync(file)) writeJson(file, settings)
   return settings

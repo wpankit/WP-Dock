@@ -39,6 +39,8 @@
     "fetch-binaries": "node scripts/fetch-binaries.mjs",
     "build-webservers": "bash scripts/build-webservers.sh",
     "build-xdebug": "bash scripts/build-xdebug.sh",
+    "build-php74": "bash scripts/build-php74.sh",
+    "build-mysql57": "bash scripts/build-mysql57.sh",
     "vendor": "npm run fetch-binaries && npm run build-webservers && npm run build-xdebug",
     "icon": "electron scripts/make-icon.mjs",
     "dist": "npm run typecheck && npm run build && npm run icon && electron-builder --mac --arm64",
@@ -47,7 +49,7 @@
     "format:check": "prettier --check src scripts electron.vite.config.ts"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

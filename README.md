@@ -55,8 +55,10 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 
 **Real servers, per site**
 
-- **PHP-FPM** 8.0 to 8.5 (static builds from [static-php-cli](https://github.com/crazywhalecc/static-php-cli) with mysqli, gd, imagick, intl, zip, sodium, opcache and more compiled in)
-- **MySQL** 8.4 LTS or 8.0 (Oracle's own macOS arm64 builds)
+- **PHP-FPM** 8.0 to 8.5 (static builds from [static-php-cli](https://github.com/crazywhalecc/static-php-cli) with mysqli, gd, imagick, intl, zip, sodium, opcache and more compiled in), plus
+  **PHP 7.4** for older sites (built by WP Dock from the PHP source)
+- **MySQL** 8.4 LTS or 8.0 (Oracle's own macOS arm64 builds), plus **MySQL 5.7** for older sites
+  (built by WP Dock from Oracle's source, as Oracle never shipped it for Apple Silicon)
 - **nginx**, **Apache** or **Caddy** as each site's web server, behind one shared Caddy router
 - Every site has its own processes, ports, `php.ini`, database server and logs, so sites never
   affect each other
@@ -89,7 +91,7 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 **Developer tools built in**
 
 - One-click **WP Admin login**, no password typing
-- **Xdebug** 3.5 step debugging, toggled per site
+- **Xdebug** 3.5 step debugging (3.1 on PHP 7.4), toggled per site
 - A **site shell**: Terminal with the site's own `php`, `wp`, `mysql` and `mysqldump` ready to use
 - **WP-CLI**, **Mailpit** (catches every outgoing email) and **Adminer** (database UI, signed in)
 - A **log viewer** for PHP, `debug.log`, the web server, PHP-FPM and MySQL, plus a **WP_DEBUG** switch
@@ -237,17 +239,23 @@ The **Overview** tab has an Environment panel. Change any of these and press **A
 
 - **Web server**: nginx, Apache or Caddy. WP Dock writes the config and restarts the site. For
   Apache it also adds WordPress's standard `.htaccess` if the site has none.
-- **PHP**: 8.0, 8.1, 8.2, 8.3, 8.4 or 8.5. Only 8.3 ships with the app; any other version is
+- **PHP**: 7.4, 8.0, 8.1, 8.2, 8.3, 8.4 or 8.5. Only 8.3 ships with the app; any other version is
   downloaded the first time a site needs it (progress shows in the task log) and kept for every
-  site after that.
-- **MySQL**: 8.4 or 8.0, in either direction. Switching exports the database, starts a fresh server
-  of the new version, imports the dump, and swaps the data folders only once the import has worked.
+  site after that. PHP 7.4 is past its end of life: use it to keep an older site running, not for
+  new ones. It has the same extensions as the 8.x builds except imagick (WordPress uses GD instead).
+- **MySQL**: 8.4, 8.0 or 5.7, in any direction. Switching exports the database, starts a fresh
+  server of the new version, imports the dump, and swaps the data folders only once the import has
+  worked. Moving down to 5.7 rewrites MySQL 8's `utf8mb4_0900_*` collations to
+  `utf8mb4_unicode_520_ci` (WordPress's own choice on 5.7), or `utf8mb4_bin` for the binary and
+  case-sensitive ones, as the dump is imported; the data itself is untouched. MySQL 5.7 is
+  past its end of life too, so keep it for sites that need it.
 - **HTTPS**: serves the site at `https://<name>.localhost`, rewrites the URLs in the database
   (serialization-safe), and redirects the http address to it. Browsers warn about the certificate
   until you press **Trust certificate…** once (see [HTTPS](#https)).
 - **Xdebug**: loads Xdebug 3.5 in step-debugging mode. It connects to your editor on port 9003 on
   every request. In VS Code, install "PHP Debug" and start "Listen for Xdebug"; no path mappings
-  are needed. Available for PHP 8.1 to 8.5 (the static PHP 8.0 build can't load extensions).
+  are needed. Available for PHP 7.4 (Xdebug 3.1) and 8.1 to 8.5 (the static PHP 8.0 build can't
+  load extensions).
 
 The **PHP limits** panel sets `upload_max_filesize`, `post_max_size`, `memory_limit` and
 `max_execution_time` per site (defaults: 1024M uploads, 512M memory, 300 seconds).
@@ -270,8 +278,9 @@ keep running, so you can try a site in WP Dock before you stop using Local.
 - **Several at once**: tick the sites you want (or **Select all**) and press **Migrate N sites**. They
   all appear in the sidebar straight away and are copied one after another, so only one MySQL copy
   runs at a time; each site's page shows its progress, and one failing doesn't stop the rest.
-- **Limits**: multisite isn't supported yet. Sites on PHP 7.x move to PHP 8.0, with a warning in the
-  list first.
+- **Versions**: sites on PHP 7.4 and MySQL 5.7 keep them. Older ones move to the nearest version
+  WP Dock has: PHP 7.2 and 7.3 to 7.4 (with a warning in the list first), MySQL 5.6 to 5.7.
+- **Limits**: multisite isn't supported yet.
 
 ### Blueprints
 
@@ -585,8 +594,10 @@ License, or (at your option) any later version. See [LICENSE](LICENSE).
 The app bundles PHP (PHP License), MySQL Community Server (GPLv2 with the Universal FOSS Exception),
 Caddy (Apache 2.0), Mailpit (MIT), nginx (BSD-2-Clause), Apache httpd (Apache 2.0), Xdebug (Xdebug
 License), WP-CLI (MIT) and Adminer (Apache 2.0 / GPLv2), all unmodified and each under its own
-license. [THIRD_PARTY_NOTICES.md](resources/THIRD_PARTY_NOTICES.md) lists them with their source
-code locations, and ships inside the app (**Help → Third-Party Licenses**).
+license. PHP 7.4 and MySQL 5.7, downloaded only when a site needs them, are built by WP Dock from
+their official source code with a few small build fixes (in `scripts/build-php74.sh` and
+`scripts/build-mysql57.sh`). [THIRD_PARTY_NOTICES.md](resources/THIRD_PARTY_NOTICES.md) lists them
+all with their source code locations, and ships inside the app (**Help → Third-Party Licenses**).
 
 ## Acknowledgements
 

@@ -6,6 +6,8 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### Added
 
 - WP Dock is now open source under the GNU GPL, version 2 or later.
@@ -68,5 +70,6 @@ First public release, for Apple silicon Macs on macOS 14 or later.
 - A Claude connector (MCP) for Claude Desktop and Claude Code, with an on/off switch and an
   activity log.
 
-[Unreleased]: https://github.com/wpankit/WP-Dock/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/wpankit/WP-Dock/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/wpankit/WP-Dock/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wpankit/WP-Dock/releases/tag/v0.1.0

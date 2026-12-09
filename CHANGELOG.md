@@ -19,10 +19,27 @@ All notable changes to WP Dock are listed here. The format is based on
 - **Migrate several sites from Local at once**: tick them (or Select all) and they're copied one
   after another.
 - **New folder…** in the site's Overview folder picker, which makes the folder and files the site.
+- **Plugins tab**: every plugin and theme with its version, status and available update; update one
+  or all with a backup first, and activate or deactivate them. The number of updates waiting shows in
+  the site's header and on the tab, and is checked again after a site starts (at most every six
+  hours). A plugin that crashes WordPress no longer hides the list: a note names the PHP error.
+- **Database checkpoints**: **Checkpoint DB** on the Backups tab saves just the database in seconds,
+  and **Roll back…** restores it without touching the files.
+- **Automatic backups**, daily or weekly per site, only for sites used since the last one, keeping
+  the last 5 (or however many you choose). Backups you make yourself are never pruned.
+- **Menu bar icon** with every site, grouped by folder: start and stop them, open the site or WP
+  Admin, show it in Finder or in WP Dock, or stop them all. It can be hidden in Settings, and an
+  optional **Keep running when the window is closed** leaves WP Dock in the menu bar after the window
+  closes (off by default, so closing the window still quits).
+- New AI tools: `list_plugins`, `update_plugins`, `checkpoint_database`, `list_backups` and
+  `restore_backup` (which saves the current state first, so it can be undone).
 
 ### Changed
 
 - The site's WordPress version is re-read when it starts, so updates made in wp-admin show up.
+- Restoring a backup can save the current state first (on by default), so a restore can be undone.
+- Backups list whether they hold files and the database or just the database, and which were made
+  automatically.
 
 ### Fixed
 

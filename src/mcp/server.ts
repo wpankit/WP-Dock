@@ -195,12 +195,71 @@ const TOOLS: Tool[] = [
     ),
     annotations: changes,
   },
+  {
+    name: 'list_plugins',
+    title: 'List plugins and themes',
+    description:
+      "Lists a site's plugins and themes with their status, version and any available update (checked with wordpress.org).",
+    inputSchema: object(
+      {
+        site: SITE,
+        refresh: { type: 'boolean', description: 'Check for updates again (default true); false uses the last check.' },
+      },
+      ['site'],
+    ),
+    annotations: readOnly,
+  },
+  {
+    name: 'update_plugins',
+    title: 'Update plugins and themes',
+    description:
+      'Updates plugins and themes to their latest versions. Name them, or leave both lists empty to update everything that has an update. Makes a backup first unless backup is false.',
+    inputSchema: object(
+      {
+        site: SITE,
+        plugins: { type: 'array', items: { type: 'string' }, description: 'Plugin names (folder slugs) to update.' },
+        themes: { type: 'array', items: { type: 'string' }, description: 'Theme names (folder slugs) to update.' },
+        backup: { type: 'boolean', description: 'Back up the site first (default true).' },
+      },
+      ['site'],
+    ),
+    annotations: changes,
+  },
+  {
+    name: 'checkpoint_database',
+    title: 'Checkpoint the database',
+    description:
+      "Saves just the site's database, in seconds. Make one before changing data with WP-CLI or a plugin, then restore_backup rolls it back if needed.",
+    inputSchema: object(
+      { site: SITE, label: { type: 'string', description: 'A short note, e.g. "Before the import".' } },
+      ['site'],
+    ),
+    annotations: changes,
+  },
+  {
+    name: 'list_backups',
+    title: 'List backups',
+    description: "Lists a site's backups and database checkpoints, newest first, with their ids.",
+    inputSchema: object({ site: SITE }, ['site']),
+    annotations: readOnly,
+  },
+  {
+    name: 'restore_backup',
+    title: 'Restore a backup',
+    description:
+      'Puts a site back to a backup (files and database) or a database checkpoint (database only). The current state is saved first, so the restore can be undone the same way.',
+    inputSchema: object({ site: SITE, backup: { type: 'string', description: 'The backup id, from list_backups.' } }, [
+      'site',
+      'backup',
+    ]),
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
 ]
 
 const INSTRUCTIONS = `WP Dock runs local WordPress sites on this Mac, each with its own PHP, MySQL and web server.
 Start with list_sites: it gives each site's URL, status and wordpressRoot (the WordPress files, which you can read and edit directly).
 Use run_wp_cli for WordPress changes (plugins, themes, options, users, content, search-replace), query_database for read-only SQL, and read_log to debug errors (set_wp_debug turns on wp-content/debug.log).
-Make a backup with create_backup before risky changes. Sites can only be deleted by the user, in the WP Dock app.`
+Make a backup with create_backup before risky changes, or checkpoint_database before changing data; restore_backup undoes either. list_plugins and update_plugins handle plugin and theme updates. Sites can only be deleted by the user, in the WP Dock app.`
 
 // ---- talking to the WP Dock app --------------------------------------------------------------------
 

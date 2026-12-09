@@ -15,7 +15,9 @@ import type {
   Settings,
   Site,
   SiteChanges,
+  SiteExtensions,
   SiteRuntime,
+  UpdateCounts,
   WebServer,
 } from '../shared/types'
 import {
@@ -99,6 +101,11 @@ export class SiteManager {
   folders: Folder[]
   /** The user's own blueprints; `allBlueprints()` adds the starters. */
   blueprints: Blueprint[]
+  /** Each site's plugins and themes from the last check (see extensions.ts), and their update counts. */
+  readonly extensions = new Map<string, SiteExtensions>()
+  updates: Record<string, UpdateCounts> = {}
+  /** Called after a site has started (from the app, the menu bar or an AI tool). */
+  private startedHooks = new Set<(id: string) => void>()
   readonly tasks: TaskList
   httpsTrusted = false
   private runtime: Record<string, SiteRuntime> = {}
@@ -146,6 +153,18 @@ export class SiteManager {
 
   // ---- state ---------------------------------------------------------------------------------------
 
+  onStarted(fn: (id: string) => void): void {
+    this.startedHooks.add(fn)
+  }
+
+  /** Note that a site is in use now; automatic backups skip sites nobody has used since the last one. */
+  touch(id: string) {
+    const site = this.sites.find((s) => s.id === id)
+    if (!site) return
+    site.lastActiveAt = new Date().toISOString()
+    this.persist()
+  }
+
   onChange(fn: () => void): () => void {
     this.listeners.add(fn)
     return () => this.listeners.delete(fn)
@@ -165,6 +184,7 @@ export class SiteManager {
       folders: this.folders,
       blueprints: this.allBlueprints(),
       runtime: this.runtime,
+      updates: this.updates,
       services: this.services,
       tasks: this.tasks.items,
       settings: this.settings,
@@ -303,6 +323,7 @@ export class SiteManager {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true
+    for (const id of this.procs.keys()) if (this.status(id) === 'running') this.touch(id)
     await Promise.allSettled([...this.procs.keys()].map((id) => this.stopProcs(id)))
     await this.toolsFpm?.stop()
     await Promise.allSettled([this.caddy.stop(), this.mailpit.stop()])
@@ -639,6 +660,7 @@ export class SiteManager {
 
   private async stopUnlocked(id: string): Promise<void> {
     if (!this.procs.has(id) && this.status(id) === 'stopped') return
+    if (this.status(id) === 'running') this.touch(id)
     this.setStatus(id, 'stopping')
     try {
       if (this.caddy.running) await this.caddy.removeSite(id).catch(() => {})
@@ -649,7 +671,15 @@ export class SiteManager {
   }
 
   startSite(id: string): Promise<void> {
-    return this.exclusive(id, () => this.startUnlocked(id))
+    const started = this.exclusive(id, () => this.startUnlocked(id))
+    started.then(
+      () => {
+        this.touch(id)
+        for (const fn of this.startedHooks) fn(id)
+      },
+      () => {},
+    )
+    return started
   }
 
   stopSite(id: string): Promise<void> {
@@ -948,6 +978,8 @@ export class SiteManager {
       rmSync(dataPath('shells', id), { recursive: true, force: true })
       this.sites = this.sites.filter((s) => s.id !== id)
       delete this.runtime[id]
+      this.extensions.delete(id)
+      delete this.updates[id]
       this.tasks.forSite(id)
       this.persist()
     })

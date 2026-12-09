@@ -75,6 +75,8 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 - Change a site's address; WP Dock rewrites the URLs in its database (serialization-safe)
 - Per-site PHP limits: upload size, post size, memory and execution time
 - **Update WordPress** from the site's page when a new release is out, with a backup first
+- **Plugin and theme updates** in one place: see what's out of date, update one or all with a backup
+  first, and switch plugins on or off
 
 **Move in, back up, ship out**
 
@@ -84,7 +86,8 @@ If you use Local today, WP Dock can copy your sites over in one click without to
   theme, permalinks, timezone and WP_DEBUG, or a full snapshot of a site to start from
 - **Import** a `.zip` of a site with its SQL dump, from WP Dock, Local or any host
 - **Export** a site as a zip that imports back into WP Dock or onto any host
-- **Backups** with one-click restore, and **clones** for trying risky changes
+- **Backups** with one-click restore, **automatic daily or weekly backups**, quick **database
+  checkpoints** to roll back to, and **clones** for trying risky changes
 
 **Developer tools built in**
 
@@ -98,6 +101,7 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 **Organised and AI-ready**
 
 - **Folders** to group sites in the sidebar, with start/stop for a whole folder
+- A **menu bar icon** to start and stop sites and open them or WP Admin without the window
 - A built-in **[MCP](https://modelcontextprotocol.io) connector**, so Claude Desktop and Claude Code
   can list, start and inspect your sites, run WP-CLI and read logs, with safety limits and an
   activity log
@@ -296,6 +300,24 @@ If a plugin or theme in a blueprint can't be installed (offline, or not on WordP
 is still created and its log says what was skipped. A blueprint that asks for a PHP or MySQL version
 this copy of WP Dock doesn't offer uses the nearest one, and the New site dialog says so.
 
+### Plugins and themes
+
+The **Plugins** tab lists the site's plugins and themes with their versions and status, and which have
+updates. The number of updates waiting shows on the tab and in the site's header. WP Dock checks
+again by itself a few seconds after a site starts (at most every six hours); **Check again** checks
+now. It works on stopped sites too: WP Dock starts just the database for the job.
+
+- **Update** one, or **Update all**. **Back up first** (on by default) saves a backup you can restore
+  from the Backups tab if an update breaks something; nothing is backed up when nothing needs an
+  update. Updates run through WP-CLI, which uses the same upgrader as wp-admin, so plugins with their
+  own updater (usually paid ones) show their updates too. When WordPress can't download one, often
+  because the plugin needs a licence key, its new version is shown in grey without an **Update**
+  button; update it in wp-admin.
+- **Activate / Deactivate** a plugin, or **Activate** a theme (a theme is switched off by activating
+  another).
+- **A plugin that crashes WordPress**: the list still loads, without loading plugins, and a note names
+  the PHP error and the file. **Deactivate** still works on the plugin that causes it.
+
 ### Import, export, backups and clones
 
 - **Import**: a `.zip` of the site files (the whole WordPress folder, or just `wp-content`), with
@@ -307,7 +329,16 @@ this copy of WP Dock doesn't offer uses the nearest one, and the New site dialog
   `wpdock-site.json`. It imports straight back into WP Dock, or onto any host by hand.
 - **Backups** tab: **Back up now** saves the files (an APFS clone) and a gzipped dump under
   `~/Library/Application Support/WP Dock/backups/<site>/`. **Restore…** asks first, then puts the
-  files and database back exactly as they were.
+  files and database back exactly as they were. **Back up the current site first** (on by default)
+  saves the site just before, so a restore can be undone too.
+- **Checkpoint DB** saves just the database, in a second or two, before you try something risky in
+  wp-admin or with WP-CLI. **Roll back…** puts the database back as it was and leaves the files alone,
+  saving a checkpoint of the current database first unless you untick it. **Roll back to the last
+  checkpoint…** under the buttons does the same for the newest one.
+- **Automatic backups** (Off, Daily or Weekly, per site): while WP Dock is open, it backs the site up
+  once a day or once a week, but only if the site was running since the last automatic backup, so
+  sites you haven't touched don't pile up copies. **Keep the last** sets how many automatic backups
+  to keep (5 by default); older ones are deleted, and backups you made yourself are never deleted.
 - **Clone** (Overview → Clone): a copy of the site under a new name, with its own database server
   and address.
 
@@ -331,6 +362,20 @@ site's admin. Exports leave it out, and it does nothing without a token file any
 Every email PHP sends goes to Mailpit (**Open mail inbox** in the sidebar), so nothing reaches real
 inboxes. The **Database** tab has the connection details (user `root`, password `root`, host
 127.0.0.1 and the site's own port) for any MySQL client, and opens Adminer already signed in.
+
+### Menu bar
+
+WP Dock's icon in the menu bar lists your sites, grouped by folder, with a filled dot for each one
+that's running. Each site has **Start/Stop**, **Open Site**, **WP Admin**, **Show in Finder** and **Show
+in WP Dock** (which also says how many plugin and theme updates are waiting); below them are **Stop
+All Sites**, **Open WP Dock** and **Quit WP Dock**.
+
+Both switches are in **Settings → Menu bar**:
+
+- **Show in menu bar** (on by default) shows or hides the icon.
+- **Keep running when the window is closed** (off by default): closing the window leaves WP Dock and
+  your running sites going, reachable from the menu bar icon. Quit from the icon or with ⌘Q, which
+  stops every site. With it off, closing the window quits WP Dock as before.
 
 ## AI tools (Claude)
 
@@ -369,6 +414,11 @@ a tool, it opens in the background and the call carries on.
 | `change_environment` | Switch PHP, MySQL or web server, or turn HTTPS or Xdebug on or off |
 | `set_wp_debug` | Turn WP_DEBUG logging on or off |
 | `create_backup` | Back up a site's files and database |
+| `checkpoint_database` | Save just the database, quickly, before a risky change |
+| `list_backups` | A site's backups and checkpoints, newest first, with their ids |
+| `restore_backup` | Restore a backup, or roll the database back to a checkpoint. The state before is saved first, so it can be undone |
+| `list_plugins` | A site's plugins and themes, with their status, version and available updates |
+| `update_plugins` | Update plugins and themes (named ones, or every one with an update), backing up first |
 | `update_wordpress` | Update WordPress core and its database to the latest (or a newer) release, backing up first |
 
 Claude can also read and edit a site's files directly with its own tools, using the WordPress folder
@@ -514,7 +564,9 @@ Electron main process (src/main)
 | Site logs (PHP, FPM, web server, MySQL) | `~/WP Dock Sites/<site>/logs/` |
 
 `settings.json` holds the sites folder, the ports (`http`, `https`, `caddyAdmin`, `mailpitSmtp`,
-`mailpitUi`, `siteBase`) and `aiAccess`. Use Settings in the app for the web ports and AI tools. The
+`mailpitUi`, `siteBase`), `aiAccess`, and the menu bar switches (`menuBar`, `keepRunningInMenuBar`).
+Use Settings in the app for the web ports, the menu bar and AI tools. Each site's automatic backup
+plan is in `sites.json` (`autoBackup`). The
 internal ports are only starting points (see [Addresses and ports](#addresses-and-ports)); edit
 them, or `siteBase`, in the file with the app closed if you ever need to.
 
@@ -524,6 +576,11 @@ WP Dock has no accounts, no analytics and no telemetry. It only goes online to:
 
 - check the list of WordPress versions (`api.wordpress.org`, at most once an hour) and download
   WordPress itself, through WP-CLI, when you create, import or update a site;
+- check a site's plugins and themes for updates, through WP-CLI, when its Plugins tab opens, when you
+  press Check again, and a few seconds after it starts (at most every six hours). WordPress asks
+  `api.wordpress.org` with the names and versions of the installed plugins and themes, as wp-admin
+  does, and plugins with their own updater ask their own servers. Updates are downloaded from the
+  same places;
 - install the plugins and theme a blueprint names, from WordPress.org, and, when you save a site as a
   settings blueprint, ask `api.wordpress.org` which of its active plugins and theme it hosts (only
   their slugs are sent);

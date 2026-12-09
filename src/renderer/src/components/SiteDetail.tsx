@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { AppState, Backup, LogKind, PhpLimits, Site, SiteChanges, WebServer } from '../../../shared/types'
+import type {
+  AppState,
+  AutoBackup,
+  Backup,
+  LogKind,
+  PhpLimits,
+  Site,
+  SiteChanges,
+  WebServer,
+} from '../../../shared/types'
 import type { Run } from '../App'
 import { Copyable, LogView, TaskCard, Toggle, errMsg, formatBytes, siteUrl } from './common'
 import { DomainDialog } from './DomainDialog'
+import { PluginsTab, updatesLabel } from './PluginsTab'
 import { wpUpdateFor } from '../../../shared/wp-version'
 
 interface Props {
@@ -25,7 +35,15 @@ const STATUS_LABEL: Record<string, string> = {
 
 const WEB_LABEL: Record<WebServer, string> = { nginx: 'nginx', apache: 'Apache', caddy: 'Caddy' }
 
-type Tab = 'overview' | 'database' | 'logs' | 'backups'
+type Tab = 'overview' | 'plugins' | 'database' | 'logs' | 'backups'
+
+const TABS: Record<Tab, string> = {
+  overview: 'Overview',
+  plugins: 'Plugins',
+  database: 'Database',
+  logs: 'Logs',
+  backups: 'Backups',
+}
 
 /** The newest WordPress release (from wordpress.org, cached by the main process), once known. */
 function useLatestWordPress(): string | undefined {
@@ -53,6 +71,8 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
   const task = [...state.tasks].reverse().find((t) => t.siteId === site.id)
   const api = window.wpdock
   const wpUpdate = wpUpdateFor(site.wpVersion, useLatestWordPress())
+  const counts = state.updates[site.id]
+  const extUpdates = (counts?.plugins ?? 0) + (counts?.themes ?? 0)
 
   return (
     <div className="detail">
@@ -80,6 +100,11 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
                 WordPress {site.wpVersion}
                 {wpUpdate && ' · update available'}
               </span>
+            )}
+            {ready && extUpdates > 0 && (
+              <button type="button" className="chip-update" onClick={() => setTab('plugins')}>
+                {updatesLabel(counts!.plugins, counts!.themes)}
+              </button>
             )}
           </div>
         </div>
@@ -142,7 +167,7 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
       {ready && (
         <>
           <nav className="tabs" role="tablist">
-            {(['overview', 'database', 'logs', 'backups'] as Tab[]).map((t) => (
+            {(Object.keys(TABS) as Tab[]).map((t) => (
               <button
                 key={t}
                 role="tab"
@@ -150,7 +175,8 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
                 className={tab === t ? 'active' : ''}
                 onClick={() => setTab(t)}
               >
-                {t[0].toUpperCase() + t.slice(1)}
+                {TABS[t]}
+                {t === 'plugins' && extUpdates > 0 && <span className="tab-count">{extUpdates}</span>}
               </button>
             ))}
           </nav>
@@ -165,6 +191,7 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
               wpUpdate={wpUpdate}
             />
           )}
+          {tab === 'plugins' && <PluginsTab site={site} state={state} run={run} busy={busy} />}
           {tab === 'database' && <DatabaseTab site={site} run={run} />}
           {tab === 'logs' && <LogsTab site={site} run={run} />}
           {tab === 'backups' && <BackupsTab site={site} state={state} run={run} busy={busy} />}
@@ -681,9 +708,12 @@ function LogsTab({ site, run }: { site: Site; run: Run }) {
 // ---- Backups ----------------------------------------------------------------------------------------
 
 function BackupsTab({ site, state, run, busy }: { site: Site; state: AppState; run: Run; busy: boolean }) {
+  const api = window.wpdock
   const [backups, setBackups] = useState<Backup[] | null>(null)
   const [label, setLabel] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const plan = site.autoBackup ?? { schedule: 'off' as const, keep: 5 }
+  const [keep, setKeep] = useState(String(plan.keep))
   const siteTasks = state.tasks.filter((t) => t.siteId === site.id)
   const lastTask = siteTasks.at(-1)
   const taskKey = `${siteTasks.length}-${lastTask?.id}-${lastTask?.status}`
@@ -697,6 +727,23 @@ function BackupsTab({ site, state, run, busy }: { site: Site; state: AppState; r
 
   // Reload whenever a task for this site changes state (a backup or restore just finished).
   useEffect(load, [load, taskKey])
+  useEffect(() => setKeep(String(plan.keep)), [plan.keep])
+
+  const savePlan = (next: Partial<AutoBackup>) =>
+    run('Automatic backups', async () => {
+      await api.setAutoBackup(site.id, { ...plan, ...next })
+      load()
+    })
+
+  const take = (kind: Backup['kind']) =>
+    run(kind === 'database' ? 'Checkpoint' : 'Backup', async () => {
+      if (kind === 'database') await api.createCheckpoint(site.id, label)
+      else await api.createBackup(site.id, label)
+      setLabel('')
+      load()
+    })
+
+  const checkpoints = backups?.filter((b) => b.kind === 'database') ?? []
 
   return (
     <section className="card">
@@ -706,11 +753,7 @@ function BackupsTab({ site, state, run, busy }: { site: Site; state: AppState; r
           className="row"
           onSubmit={(e) => {
             e.preventDefault()
-            void run('Backup', async () => {
-              await window.wpdock.createBackup(site.id, label)
-              setLabel('')
-              load()
-            })
+            void take('full')
           }}
         >
           <input
@@ -719,15 +762,66 @@ function BackupsTab({ site, state, run, busy }: { site: Site; state: AppState; r
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
+          <button
+            type="button"
+            className="btn small"
+            disabled={busy}
+            title="Saves just the database, in seconds"
+            onClick={() => void take('database')}
+          >
+            Checkpoint DB
+          </button>
           <button className="btn small primary" disabled={busy}>
             Back up now
           </button>
         </form>
       </div>
       <p className="muted small">
-        Snapshots of the files and database, kept on this Mac. File copies are APFS clones, so they take almost no extra
-        space until files change.
+        Backups save the files and database; file copies are APFS clones, so they take almost no extra space until files
+        change. Database checkpoints save only the database, for rolling back a data change in seconds.
+        {checkpoints.length > 0 && ' '}
+        {checkpoints.length > 0 && (
+          <button
+            className="link"
+            disabled={busy}
+            onClick={() => run('Roll back', () => api.restoreBackup(site.id, checkpoints[0].id).then(load))}
+          >
+            Roll back to the last checkpoint…
+          </button>
+        )}
       </p>
+      <div className="auto-backup">
+        <strong>Automatic backups</strong>
+        <select
+          aria-label="Automatic backup schedule"
+          value={plan.schedule}
+          onChange={(e) => void savePlan({ schedule: e.target.value as AutoBackup['schedule'] })}
+        >
+          <option value="off">Off</option>
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+        </select>
+        {plan.schedule !== 'off' && (
+          <label className="check-inline">
+            Keep the last
+            <input
+              type="number"
+              min={1}
+              max={50}
+              aria-label="Automatic backups to keep"
+              value={keep}
+              onChange={(e) => setKeep(e.target.value)}
+              onBlur={() => Number(keep) !== plan.keep && void savePlan({ keep: Number(keep) })}
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            />
+          </label>
+        )}
+        <span className="muted">
+          {plan.schedule === 'off'
+            ? 'Back this site up every day or week while WP Dock is open.'
+            : `While WP Dock is open, the site is backed up ${plan.schedule === 'daily' ? 'once a day' : 'once a week'} if it was used since the last one. Older automatic backups are deleted; your own backups are kept.`}
+        </span>
+      </div>
       {error && <div className="banner error">{error}</div>}
       {backups?.length === 0 && <div className="muted">No backups yet.</div>}
       {backups && backups.length > 0 && (
@@ -737,18 +831,22 @@ function BackupsTab({ site, state, run, busy }: { site: Site; state: AppState; r
               <tr key={b.id}>
                 <td>{new Date(b.createdAt).toLocaleString()}</td>
                 <td>{b.label}</td>
+                <td className="backup-kind">
+                  <span className="tag">{b.kind === 'database' ? 'Database' : 'Files + database'}</span>
+                  {b.auto && <span className="tag">Automatic</span>}
+                </td>
                 <td className="muted">{formatBytes(b.size)}</td>
                 <td className="actions-cell">
                   <button
                     className="btn small"
                     disabled={busy}
-                    onClick={() => run('Restore', () => window.wpdock.restoreBackup(site.id, b.id).then(load))}
+                    onClick={() => run('Restore', () => api.restoreBackup(site.id, b.id).then(load))}
                   >
-                    Restore…
+                    {b.kind === 'database' ? 'Roll back…' : 'Restore…'}
                   </button>
                   <button
                     className="btn small ghost-danger"
-                    onClick={() => run('Delete backup', () => window.wpdock.deleteBackup(site.id, b.id).then(load))}
+                    onClick={() => run('Delete backup', () => api.deleteBackup(site.id, b.id).then(load))}
                   >
                     Delete
                   </button>

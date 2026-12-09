@@ -120,6 +120,7 @@ export function SettingsDialog({ state, onClose }: { state: AppState; onClose():
         )}
         {error && <div className="banner error">{error}</div>}
       </form>
+      <MenuBarSettings state={state} />
       <AiTools />
       <div className="modal-actions">
         <button type="button" className="btn" onClick={onClose}>
@@ -136,6 +137,44 @@ const DESKTOP_STATUS: Record<McpInfo['claudeDesktop'], string> = {
   added: 'Connected. Restart Claude Desktop if it was open.',
   outdated: 'Connected to an older copy of WP Dock; update it.',
   unreadable: 'Its settings file isn’t valid JSON, so WP Dock won’t touch it.',
+}
+
+/** Settings → Menu bar: WP Dock's icon in the macOS menu bar, and whether closing the window quits. */
+function MenuBarSettings({ state }: { state: AppState }) {
+  const { menuBar, keepRunningInMenuBar } = state.settings
+  const [error, setError] = useState<string | null>(null)
+  const save = (show: boolean, keepRunning: boolean) => {
+    setError(null)
+    window.wpdock.setMenuBar({ show, keepRunning }).catch((err) => setError(errMsg(err)))
+  }
+  return (
+    <section className="ai-tools">
+      <div className="ai-head">
+        <div>
+          <strong>Menu bar</strong>
+          <small>Start and stop sites, and open them or WP Admin, from WP Dock’s icon in the menu bar.</small>
+        </div>
+        <Toggle checked={menuBar} label="Show in menu bar" onChange={(on) => save(on, keepRunningInMenuBar)} />
+      </div>
+      {menuBar && (
+        <div className="ai-head">
+          <div>
+            <strong>Keep running when the window is closed</strong>
+            <small>
+              Closing the window leaves WP Dock and your running sites in the menu bar. Quit from the menu bar icon or
+              with ⌘Q.
+            </small>
+          </div>
+          <Toggle
+            checked={keepRunningInMenuBar}
+            label="Keep running in the menu bar"
+            onChange={(on) => save(true, on)}
+          />
+        </div>
+      )}
+      {error && <div className="banner error">{error}</div>}
+    </section>
+  )
 }
 
 /** Settings → AI tools: the MCP connection for Claude Desktop, Claude Code and other MCP apps. */

@@ -34,6 +34,16 @@ export interface Site {
   localId?: string
   /** Id of the sidebar folder the site is filed in; none means it's listed on its own. */
   folder?: string
+  /** Automatic backups; none means off. */
+  autoBackup?: AutoBackup
+  /** When the site last started, stopped or was seen running (ISO time); automatic backups skip unused sites. */
+  lastActiveAt?: string
+}
+
+export interface AutoBackup {
+  schedule: 'off' | 'daily' | 'weekly'
+  /** How many automatic backups to keep; older automatic ones are deleted. Manual backups are never pruned. */
+  keep: number
 }
 
 /** A sidebar folder for arranging sites. It's only a label: nothing on disk moves. */
@@ -75,6 +85,10 @@ export interface Settings {
   ports: Ports
   /** Let AI tools (Claude Desktop, Claude Code, other MCP clients) manage sites through WP Dock. */
   aiAccess: boolean
+  /** Show WP Dock's icon and site menu in the macOS menu bar. */
+  menuBar: boolean
+  /** Closing the window leaves WP Dock (and its running sites) in the menu bar instead of quitting. */
+  keepRunningInMenuBar: boolean
 }
 
 export interface McpInfo {
@@ -121,6 +135,8 @@ export interface AppState {
   /** The starter blueprints first, then the user's own, newest first. */
   blueprints: Blueprint[]
   runtime: Record<string, SiteRuntime>
+  /** Plugin and theme updates per site, from the last check. */
+  updates: Record<string, UpdateCounts>
   services: Record<ServiceName, ServiceState>
   tasks: TaskState[]
   settings: Settings
@@ -249,6 +265,52 @@ export interface Backup {
   createdAt: string
   label: string
   size: number
+  /** `full` = files and database; `database` = a database checkpoint only. */
+  kind: 'full' | 'database'
+  /** Made by the automatic schedule (and pruned by it). */
+  auto?: boolean
+}
+
+/** A plugin or theme, as WP-CLI lists it. */
+export interface Extension {
+  kind: 'plugin' | 'theme'
+  /** WP-CLI's name for it: its folder (or file) slug. */
+  name: string
+  title: string
+  /** Plugins: active, inactive, active-network, must-use, dropin. Themes: active, inactive, parent. */
+  status: string
+  version: string
+  /** A newer version, if there is one. */
+  update?: string
+  /** False when the update needs a licence or download WordPress doesn't have (common for paid plugins). */
+  canUpdate?: boolean
+}
+
+export interface SiteExtensions {
+  plugins: Extension[]
+  themes: Extension[]
+  checkedAt: string
+  /** Something worth showing about the check, e.g. that plugins were skipped because one broke WP-CLI. */
+  note?: string
+}
+
+export interface UpdateCounts {
+  plugins: number
+  themes: number
+  checkedAt: string
+}
+
+export interface ExtensionRef {
+  kind: Extension['kind']
+  name: string
+}
+
+export interface ExtensionUpdateResult extends ExtensionRef {
+  from: string
+  to: string
+  ok: boolean
+  /** WP-CLI's word for what happened, e.g. "Updated" or "Error". */
+  status: string
 }
 
 export type LogKind = 'php' | 'debug' | 'fpm' | 'web' | 'mysql'
@@ -266,6 +328,8 @@ export interface MenuItemSpec {
 export interface WpDockApi {
   getState(): Promise<AppState>
   onState(cb: (state: AppState) => void): () => void
+  /** The menu bar asked to show a site. */
+  onSelectSite(cb: (id: string) => void): () => void
   createSite(input: CreateSiteInput): Promise<string>
   importSite(input: ImportSiteInput): Promise<string>
   localSites(): Promise<LocalSite[]>
@@ -287,6 +351,10 @@ export interface WpDockApi {
   exportSite(id: string, dest?: string): Promise<string | null>
   listBackups(id: string): Promise<Backup[]>
   createBackup(id: string, label?: string): Promise<void>
+  /** Save just the database, in seconds. */
+  createCheckpoint(id: string, label?: string): Promise<void>
+  setAutoBackup(id: string, plan: AutoBackup): Promise<void>
+  /** Asks first (offering to save the current state); resolves false if cancelled. */
   restoreBackup(id: string, backupId: string): Promise<boolean>
   deleteBackup(id: string, backupId: string): Promise<boolean>
   readLog(id: string, kind: LogKind): Promise<{ path: string; text: string; exists: boolean }>
@@ -303,6 +371,12 @@ export interface WpDockApi {
   revealPath(p: string): Promise<void>
   pickFile(kind: 'zip' | 'sql'): Promise<string | null>
   wpVersions(): Promise<string[]>
+  /** The site's plugins and themes with available updates; `refresh` checks again instead of using the last check. */
+  listExtensions(id: string, refresh?: boolean): Promise<SiteExtensions>
+  /** Update plugins and themes, optionally backing up first. */
+  updateExtensions(id: string, items: ExtensionRef[], backup: boolean): Promise<ExtensionUpdateResult[]>
+  /** Activate or deactivate a plugin, or activate a theme. */
+  setExtensionActive(id: string, ref: ExtensionRef, on: boolean): Promise<SiteExtensions>
   /** Asks first (with an optional backup); resolves with the new version, or null if cancelled. */
   updateWordPress(id: string, version?: string): Promise<string | null>
   /** Create a settings blueprint, or change one (`draft.id`). */
@@ -332,6 +406,7 @@ export interface WpDockApi {
   showMenu(items: MenuItemSpec[]): Promise<string | null>
   mcpInfo(): Promise<McpInfo>
   setAiAccess(on: boolean): Promise<McpInfo>
+  setMenuBar(opts: { show: boolean; keepRunning: boolean }): Promise<void>
   /** Adds WP Dock to Claude Desktop's MCP servers; resolves with the config file's path. */
   addToClaudeDesktop(): Promise<string>
 }

@@ -18,7 +18,9 @@ import { environment } from './catalog'
 import { dataDir, dataPath, sitePaths } from './paths'
 import { wpCli } from './services/php'
 import { compareWpVersions } from '../shared/wp-version'
-import { createBackup, listBackups, updateWordPress } from './site-ops'
+import { createBackup, createCheckpoint, listBackups, restoreBackup, updateWordPress } from './site-ops'
+import { listExtensions, updateExtensions } from './extensions'
+import type { ExtensionRef } from '../shared/types'
 import type { SiteManager } from './sites'
 import { wordpressVersions } from './wp-versions'
 import { blueprintEnv, createSite, findBlueprint } from './blueprints'
@@ -226,7 +228,7 @@ function handlers(m: SiteManager): Record<string, Handler> {
         phpLimits: s.phpLimits,
         wpDebug: m.status(s.id) === 'running' ? await m.wpDebugEnabled(s.id) : null,
         logs: Object.fromEntries(LOGS.map((k) => [k, m.logFile(s, k)])),
-        backups: backups.map((b) => ({ id: b.id, label: b.label, createdAt: b.createdAt })),
+        backups: backups.map((b) => ({ id: b.id, label: b.label, createdAt: b.createdAt, kind: b.kind })),
       }
     },
 
@@ -346,6 +348,93 @@ function handlers(m: SiteManager): Record<string, Handler> {
       await createBackup(m, s.id, label)
       const latest = (await listBackups(s.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
       return { site: s.id, backup: latest ?? null, restore: 'Restore it from the Backups tab in WP Dock.' }
+    },
+
+    async checkpoint_database(p) {
+      const s = resolveSite(m, p.site)
+      const label = p.label ? String(p.label).slice(0, 80) : 'Checkpoint made by an AI assistant'
+      const backupId = await createCheckpoint(m, s.id, label)
+      const latest = (await listBackups(s.id)).find((b) => b.id === backupId)
+      return {
+        site: s.id,
+        checkpoint: latest ?? null,
+        restore: 'restore_backup with this id rolls the database back; files are not touched.',
+      }
+    },
+
+    async list_backups(p) {
+      const s = resolveSite(m, p.site)
+      return (await listBackups(s.id)).map((b) => ({
+        id: b.id,
+        label: b.label,
+        createdAt: b.createdAt,
+        kind: b.kind === 'database' ? 'database checkpoint' : 'files and database',
+        ...(b.auto ? { automatic: true } : {}),
+        size: b.size,
+      }))
+    },
+
+    async restore_backup(p) {
+      const s = resolveSite(m, p.site)
+      const backup = (await listBackups(s.id)).find((b) => b.id === String(p.backup ?? ''))
+      if (!backup) throw new Error('No backup with that id; list_backups shows them')
+      // Always keep the current state, so an AI-driven restore can be undone.
+      const saved = await restoreBackup(m, s.id, backup.id, { saveFirst: true })
+      return {
+        site: s.id,
+        restored: { id: backup.id, label: backup.label, kind: backup.kind },
+        undo: saved
+          ? `The state before the restore was saved as backup ${saved}; restore_backup with it undoes this.`
+          : null,
+      }
+    },
+
+    async list_plugins(p) {
+      const s = resolveSite(m, p.site)
+      const list = await listExtensions(m, s.id, p.refresh !== false && p.refresh !== 'false')
+      const row = (e: (typeof list.plugins)[number]) => ({
+        name: e.name,
+        title: e.title,
+        status: e.status,
+        version: e.version,
+        ...(e.update ? { update: e.update, ...(e.canUpdate === false ? { canUpdate: false } : {}) } : {}),
+      })
+      return {
+        site: s.id,
+        checkedAt: list.checkedAt,
+        ...(list.note ? { note: list.note } : {}),
+        plugins: list.plugins.map(row),
+        themes: list.themes.map(row),
+      }
+    },
+
+    async update_plugins(p) {
+      const s = resolveSite(m, p.site)
+      const names = (v: unknown) => (Array.isArray(v) ? v.map(String) : v ? [String(v)] : [])
+      let refs: ExtensionRef[] = [
+        ...names(p.plugins).map((name) => ({ kind: 'plugin' as const, name })),
+        ...names(p.themes).map((name) => ({ kind: 'theme' as const, name })),
+      ]
+      if (!refs.length) {
+        // Nothing named: everything with an update WordPress can install.
+        const list = await listExtensions(m, s.id, true)
+        refs = [...list.plugins, ...list.themes]
+          .filter((e) => e.update && e.canUpdate !== false)
+          .map((e) => ({ kind: e.kind, name: e.name }))
+        if (!refs.length) return `Every plugin and theme on ${s.name} is up to date.`
+      }
+      const backup = p.backup !== false && p.backup !== 'false'
+      const results = await updateExtensions(m, s.id, refs, { backup })
+      if (results.every((r) => r.status === 'Already up to date')) {
+        return { site: s.id, results, note: 'Nothing needed an update, so nothing was changed or backed up.' }
+      }
+      return {
+        site: s.id,
+        results,
+        backup: backup
+          ? 'A backup was made first; restore_backup (or the Backups tab) undoes the update.'
+          : 'No backup was made.',
+      }
     },
 
     async update_wordpress(p) {

@@ -10,6 +10,11 @@ const api: WpDockApi = {
     ipcRenderer.on('state:changed', listener)
     return () => ipcRenderer.removeListener('state:changed', listener)
   },
+  onSelectSite: (cb) => {
+    const listener = (_e: unknown, id: string) => cb(id)
+    ipcRenderer.on('app:select-site', listener)
+    return () => ipcRenderer.removeListener('app:select-site', listener)
+  },
   createSite: (input) => invoke('site:create', input),
   importSite: (input) => invoke('site:import', input),
   localSites: () => invoke('local:list'),
@@ -27,6 +32,8 @@ const api: WpDockApi = {
   exportSite: (id, dest) => invoke('site:export', id, dest),
   listBackups: (id) => invoke('backup:list', id),
   createBackup: (id, label) => invoke('backup:create', id, label),
+  createCheckpoint: (id, label) => invoke('backup:checkpoint', id, label),
+  setAutoBackup: (id, plan) => invoke('backup:auto', id, plan),
   restoreBackup: (id, backupId) => invoke('backup:restore', id, backupId),
   deleteBackup: (id, backupId) => invoke('backup:delete', id, backupId),
   readLog: (id, kind) => invoke('log:read', id, kind),
@@ -43,6 +50,9 @@ const api: WpDockApi = {
   revealPath: (p) => invoke('open:path', p),
   pickFile: (kind) => invoke('dialog:pick', kind),
   wpVersions: () => invoke('wp:versions'),
+  listExtensions: (id, refresh) => invoke('ext:list', id, refresh),
+  updateExtensions: (id, items, backup) => invoke('ext:update', id, items, backup),
+  setExtensionActive: (id, ref, on) => invoke('ext:active', id, ref, on),
   updateWordPress: (id, version) => invoke('wp:update', id, version),
   saveBlueprint: (draft) => invoke('blueprint:save', draft),
   blueprintFromSite: (siteId, opts) => invoke('blueprint:from-site', siteId, opts),
@@ -59,6 +69,7 @@ const api: WpDockApi = {
   showMenu: (items) => invoke('menu:popup', items),
   mcpInfo: () => invoke('mcp:info'),
   setAiAccess: (on) => invoke('mcp:set-enabled', on),
+  setMenuBar: (opts) => invoke('settings:menu-bar', opts),
   addToClaudeDesktop: () => invoke('mcp:add-claude-desktop'),
 }
 

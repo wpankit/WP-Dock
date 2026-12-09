@@ -16,6 +16,7 @@ import type { MysqlServer } from './services/mysql'
 import { wpCli } from './services/php'
 import type { Task } from './tasks'
 import { runOk } from './util/proc'
+import { extractWpress, readWpress, wpressProblem, type WpressPackage } from './wpress'
 
 export function humanSize(b: number): string {
   if (b >= 1024 ** 3) return `${(b / 1024 ** 3).toFixed(2)} GB`
@@ -292,6 +293,11 @@ export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, t
     rmSync(dumpDir, { recursive: true, force: true })
   }
 
+  await finishImport(site, mysql, newUrl, task)
+}
+
+/** After the files and database are in place: switch the URLs over and pick the one-click login user. */
+async function finishImport(site: Site, mysql: MysqlServer, newUrl: string, task: Task): Promise<void> {
   await rewriteSiteUrl(site, mysql, newUrl, task)
   site.admin = { user: await detectAdmin(site), password: null, email: '' }
   task.log(
@@ -299,4 +305,95 @@ export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, t
       ? `One-click login will use the "${site.admin.user}" administrator`
       : 'No administrator account found',
   )
+}
+
+interface WpressImportArgs {
+  site: Site
+  wpressPath: string
+  newUrl: string
+  mysql: MysqlServer
+  task: Task
+}
+
+/**
+ * Import an All-in-One WP Migration backup (.wpress): unpack wp-content and the database, download the
+ * same WordPress version the site ran, point wp-config at the site's database, import, then rewrite URLs.
+ */
+export async function importWpress({ site, wpressPath, newUrl, mysql, task }: WpressImportArgs): Promise<void> {
+  const p = sitePaths(site.path)
+  const wp = wpOf(site, task)
+  const dumpFile = path.join(site.path, '.import-db', 'database.sql')
+
+  task.log(`Reading ${path.basename(wpressPath)} (${size(wpressPath)})…`)
+  const contents = await readWpress(wpressPath)
+  const problem = wpressProblem(contents)
+  if (problem) throw new Error(problem)
+  const { pkg } = contents
+  if (pkg.HomeURL) task.log(`Backup of ${pkg.HomeURL}, made with All-in-One WP Migration ${pkg.Plugin?.Version ?? ''}`)
+  const wanted = pkg.Database?.Prefix ?? ''
+  let prefix = /^[A-Za-z0-9_]+$/.test(wanted) ? wanted : 'wp_'
+
+  try {
+    task.log(`Unpacking ${contents.files} files (${humanSize(contents.bytes)})…`)
+    mkdirSync(path.join(p.public, 'wp-content'), { recursive: true })
+    const { prefixes } = await extractWpress(wpressPath, {
+      contentDir: path.join(p.public, 'wp-content'),
+      dumpFile,
+      prefix,
+      log: task.log,
+      onProgress: task.progress,
+    })
+    if (!prefixes) prefix = prefixFromSql(await sqlHead(dumpFile)) ?? prefix
+
+    const version = pkg.WordPress?.Version ?? ''
+    task.log(`Downloading WordPress ${version || 'latest'}…`)
+    const args = ['core', 'download', '--skip-content', '--force']
+    const res = version ? await wpCli(wp, [...args, `--version=${version}`], false) : { code: 1 }
+    if (res.code !== 0) {
+      if (version) task.log(`WordPress ${version} isn't available; downloading the latest version instead`)
+      await wpCli(wp, args)
+    }
+    site.wpVersion = wpVersionOf(p.public)
+
+    task.log(`Table prefix: ${prefix}`)
+    await configureWpConfig(site, mysql, task, prefix)
+    await importDump(site, mysql, dumpFile, task)
+  } finally {
+    rmSync(path.dirname(dumpFile), { recursive: true, force: true })
+  }
+
+  await restoreActive(site, pkg, task)
+  await finishImport(site, mysql, newUrl, task)
+}
+
+/**
+ * All-in-One WP Migration leaves the active theme and plugins out of its dump (or blanks them) and lists
+ * them in package.json, for its own importer to switch back on. Do the same, for what the backup contains.
+ */
+async function restoreActive(site: Site, pkg: WpressPackage, task: Task): Promise<void> {
+  const content = path.join(sitePaths(site.path).public, 'wp-content')
+  const quiet = wpOf(site)
+  const missingThemes = new Set<string>()
+  for (const [option, theme] of [
+    ['template', pkg.Template],
+    ['stylesheet', pkg.Stylesheet],
+  ] as const) {
+    if (!theme) continue
+    if (existsSync(path.join(content, 'themes', theme))) {
+      await wpCli(quiet, ['option', 'update', option, theme, ...SAFE])
+    } else missingThemes.add(theme)
+  }
+  for (const theme of missingThemes) {
+    task.log(`The active theme "${theme}" isn't in the backup; choose a theme in wp-admin → Appearance → Themes`)
+  }
+  if (pkg.Stylesheet && !missingThemes.has(pkg.Stylesheet)) task.log(`Active theme: ${pkg.Stylesheet}`)
+
+  const plugins = (Array.isArray(pkg.Plugins) ? pkg.Plugins : []).filter((p) => typeof p === 'string' && p)
+  const present = plugins.filter((p) => existsSync(path.join(content, 'plugins', p)))
+  const missing = plugins.filter((p) => !present.includes(p))
+  if (present.length) {
+    await wpCli(quiet, ['option', 'update', 'active_plugins', JSON.stringify(present), '--format=json', ...SAFE])
+    task.log(`Activated the ${present.length} plugin(s) the site had active`)
+  }
+  if (missing.length) task.log(`Not in the backup, so left inactive: ${missing.join(', ')}`)
 }

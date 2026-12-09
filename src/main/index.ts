@@ -12,6 +12,7 @@ import type {
   MenuItemSpec,
   PhpLimits,
   SiteChanges,
+  WpressInfo,
 } from '../shared/types'
 import {
   blueprintFile,
@@ -43,6 +44,8 @@ import { saveSettings } from './store'
 import { MenuBar } from './tray'
 import { run } from './util/proc'
 import { wordpressVersions } from './wp-versions'
+import { isWpress, readWpress, wpressProblem } from './wpress'
+import { nearestMysql, nearestPhp } from './catalog'
 
 const REPO_URL = 'https://github.com/wpankit/WP-Dock'
 
@@ -181,6 +184,22 @@ function registerIpc() {
   handle('state:get', () => manager.snapshot())
   handle('site:create', (input: CreateSiteInput) => createSite(manager, input))
   handle('site:import', (input: ImportSiteInput) => manager.importSite(input))
+  handle('import:inspect-wpress', async (file: string): Promise<WpressInfo> => {
+    if (!path.isAbsolute(file) || !isWpress(file)) throw new Error('Choose a .wpress file')
+    const c = await readWpress(file)
+    const php = c.pkg.PHP?.Version ?? ''
+    const mysql = c.pkg.Database?.Version ?? ''
+    return {
+      homeUrl: c.pkg.HomeURL ?? c.pkg.SiteURL ?? '',
+      wpVersion: c.pkg.WordPress?.Version ?? '',
+      phpVersion: php,
+      mysqlVersion: mysql,
+      files: c.files,
+      bytes: c.bytes,
+      suggested: { php: nearestPhp(php || '8.2'), mysql: nearestMysql(mysql || '8.0') },
+      problem: wpressProblem(c),
+    }
+  })
   handle('site:start', (id: string) => manager.startSite(id))
   handle('site:stop', (id: string) => manager.stopSite(id))
   handle('site:change', (id: string, changes: SiteChanges) => manager.changeSite(id, changes))
@@ -405,7 +424,7 @@ function registerIpc() {
   handle('dialog:pick', async (kind: 'zip' | 'sql') => {
     const filters =
       kind === 'zip'
-        ? [{ name: 'Site files (.zip)', extensions: ['zip'] }]
+        ? [{ name: 'Site backup (.zip, .wpress)', extensions: ['zip', 'wpress'] }]
         : [{ name: 'Database dump (.sql, .sql.gz)', extensions: ['sql', 'gz'] }]
     const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters })
     return res.canceled ? null : res.filePaths[0]

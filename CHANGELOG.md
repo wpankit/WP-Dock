@@ -6,6 +6,14 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **Import All-in-One WP Migration backups** (`.wpress`). Choose one under **Import**: WP Dock shows
+  which site it came from, picks the nearest PHP and MySQL versions, and then unpacks the files, imports
+  the database, switches the theme and active plugins back on, and rewrites the URLs. There's no upload
+  size limit, and nothing is installed in the site. Password-protected and multisite backups aren't
+  supported yet.
+
 ## [0.2.1] - 2026-12-09
 
 ### Fixed

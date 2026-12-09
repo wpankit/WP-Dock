@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import type { AppState } from '../../../shared/types'
-import { EnvFields, Modal, defaultEnv, errMsg, slugPreview, hostSuffix } from './common'
+import type { AppState, WpressInfo } from '../../../shared/types'
+import { EnvFields, Modal, defaultEnv, errMsg, formatBytes, slugPreview, hostSuffix } from './common'
 
 interface Props {
   state: AppState
@@ -9,29 +9,75 @@ interface Props {
 }
 
 const base = (p: string) => p.split('/').pop()
+const isWpress = (p: string) => /\.wpress$/i.test(p)
+
+/** A name for the new site: the backup's own host (without www. or a local-only suffix), or the file name without its date stamp. */
+function suggestName(file: string, homeUrl = ''): string {
+  try {
+    if (homeUrl) return new URL(homeUrl).hostname.replace(/^www\./, '').replace(/\.(local|test|localhost)$/, '')
+  } catch {
+    // fall through to the file name
+  }
+  return (base(file) ?? '')
+    .replace(/\.(zip|wpress)$/i, '')
+    .replace(/-\d{8}-\d{6}-[a-z0-9]+$/i, '')
+    .replace(/[-_]+/g, ' ')
+}
 
 export function ImportDialog({ state, onClose, onCreated }: Props) {
   const [name, setName] = useState('')
   const [env, setEnv] = useState(defaultEnv(state))
   const [zipPath, setZip] = useState('')
   const [sqlPath, setSql] = useState('')
+  const [wpress, setWpress] = useState<WpressInfo | null>(null)
+  const [reading, setReading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   const pick = async (kind: 'zip' | 'sql') => {
     const file = await window.wpdock.pickFile(kind)
     if (!file) return
-    if (kind === 'zip') {
-      setZip(file)
-      if (!name) setName((base(file) ?? '').replace(/\.zip$/i, '').replace(/[-_]+/g, ' '))
-    } else setSql(file)
+    if (kind === 'sql') return setSql(file)
+    setZip(file)
+    setWpress(null)
+    setError(null)
+    if (!isWpress(file)) {
+      if (!name) setName(suggestName(file))
+      return
+    }
+    setSql('')
+    setReading(true)
+    try {
+      const info = await window.wpdock.inspectWpress(file)
+      setWpress(info)
+      setEnv((e) => ({ ...e, ...info.suggested }))
+      if (!name) setName(suggestName(file, info.homeUrl))
+      if (info.problem) setError(info.problem)
+    } catch (err) {
+      setError(errMsg(err))
+    } finally {
+      setReading(false)
+    }
   }
+
+  const from = wpress
+    ? [
+        wpress.homeUrl && `From ${wpress.homeUrl.replace(/^https?:\/\//, '')}`,
+        wpress.wpVersion && `WordPress ${wpress.wpVersion}`,
+        wpress.phpVersion && `PHP ${wpress.phpVersion}`,
+        `${wpress.files.toLocaleString()} files (${formatBytes(wpress.bytes)})`,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : ''
+  const blocked = !!wpress?.problem || reading
 
   const submit = async () => {
     setSubmitting(true)
     setError(null)
     try {
-      onCreated(await window.wpdock.importSite({ name, zipPath, sqlPath: sqlPath || undefined, ...env }))
+      const sql = isWpress(zipPath) ? undefined : sqlPath || undefined
+      onCreated(await window.wpdock.importSite({ name, zipPath, sqlPath: sql, ...env }))
     } catch (err) {
       setError(errMsg(err))
       setSubmitting(false)
@@ -50,17 +96,24 @@ export function ImportDialog({ state, onClose, onCreated }: Props) {
           <div className="field">
             <span>Site files</span>
             <button type="button" className="file-pick" onClick={() => pick('zip')}>
-              {zipPath ? base(zipPath) : 'Choose .zip…'}
+              {zipPath ? base(zipPath) : 'Choose .zip or .wpress…'}
             </button>
-            <small>A WordPress folder, just wp-content, or a WP Dock / Local export.</small>
+            <small>
+              {reading
+                ? 'Reading the backup…'
+                : from ||
+                  'A .zip of a WordPress folder, just wp-content, or a WP Dock / Local export; or an All-in-One WP Migration backup (.wpress).'}
+            </small>
           </div>
-          <div className="field">
-            <span>Database dump</span>
-            <button type="button" className="file-pick" onClick={() => pick('sql')}>
-              {sqlPath ? base(sqlPath) : 'Choose .sql or .sql.gz…'}
-            </button>
-            <small>Optional when the .zip already contains one.</small>
-          </div>
+          {!isWpress(zipPath) && (
+            <div className="field">
+              <span>Database dump</span>
+              <button type="button" className="file-pick" onClick={() => pick('sql')}>
+                {sqlPath ? base(sqlPath) : 'Choose .sql or .sql.gz…'}
+              </button>
+              <small>Optional when the .zip already contains one.</small>
+            </div>
+          )}
         </div>
         <label className="field">
           <span>Site name</span>
@@ -76,7 +129,7 @@ export function ImportDialog({ state, onClose, onCreated }: Props) {
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={!name.trim() || !zipPath || submitting}>
+          <button className="btn primary" disabled={!name.trim() || !zipPath || blocked || submitting}>
             Import site
           </button>
         </div>

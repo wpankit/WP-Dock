@@ -1,5 +1,15 @@
 import { app } from 'electron'
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -61,7 +71,9 @@ export function checkReadOnlySql(input: string): string {
   const sql = input.trim().replace(/;\s*$/, '')
   if (!sql) throw new Error('Empty query')
   if (!/^(select|show|describe|desc|explain|with)\b/i.test(sql.replace(/^\(+\s*/, ''))) {
-    throw new Error('Only SELECT, SHOW, DESCRIBE, EXPLAIN and WITH … SELECT queries can run here. Use run_wp_cli with "db query" to change data.')
+    throw new Error(
+      'Only SELECT, SHOW, DESCRIBE, EXPLAIN and WITH … SELECT queries can run here. Use run_wp_cli with "db query" to change data.',
+    )
   }
   if (hasSecondStatement(sql)) throw new Error('Run one statement at a time')
   if (/\/\*!/.test(sql)) throw new Error('MySQL executable comments (/*! … */) are not allowed')
@@ -175,7 +187,10 @@ function handlers(m: SiteManager): Record<string, Handler> {
       const env = environment()
       return {
         sites: m.sites.map((s) => summary(m, s)),
-        folders: m.folders.map((f) => ({ name: f.name, sites: m.sites.filter((s) => s.folder === f.id).map((s) => s.id) })),
+        folders: m.folders.map((f) => ({
+          name: f.name,
+          sites: m.sites.filter((s) => s.folder === f.id).map((s) => s.id),
+        })),
         available: {
           php: env.php.map((v) => v.version),
           mysql: env.mysql.map((v) => v.version),
@@ -192,7 +207,13 @@ function handlers(m: SiteManager): Record<string, Handler> {
         ...summary(m, s),
         siteFolder: s.path,
         admin: { user: s.admin.user || null, password: s.admin.password, email: s.admin.email || null },
-        database: { name: s.db.name, user: s.db.user, password: s.db.password, host: '127.0.0.1', port: s.ports.db || null },
+        database: {
+          name: s.db.name,
+          user: s.db.user,
+          password: s.db.password,
+          host: '127.0.0.1',
+          port: s.ports.db || null,
+        },
         phpLimits: s.phpLimits,
         wpDebug: m.status(s.id) === 'running' ? await m.wpDebugEnabled(s.id) : null,
         logs: Object.fromEntries(LOGS.map((k) => [k, m.logFile(s, k)])),
@@ -239,7 +260,11 @@ function handlers(m: SiteManager): Record<string, Handler> {
         const hint = kind === 'debug' ? ' WP_DEBUG is off or nothing was logged yet; set_wp_debug turns it on.' : ''
         return `${log.path} doesn't exist yet.${hint}`
       }
-      const tail = log.text.split('\n').slice(-lines - 1).join('\n').trim()
+      const tail = log.text
+        .split('\n')
+        .slice(-lines - 1)
+        .join('\n')
+        .trim()
       return `${log.path} (last ${lines} lines)\n\n${clip(tail) || '(empty)'}`
     },
 
@@ -415,7 +440,10 @@ export class ControlServer {
         .join(' ')
         .slice(0, 300)
       mkdirSync(dataPath('logs'), { recursive: true })
-      appendFileSync(dataPath('logs', 'mcp.log'), `${new Date().toISOString()} [${client}] ${method} ${detail} → ${outcome}\n`)
+      appendFileSync(
+        dataPath('logs', 'mcp.log'),
+        `${new Date().toISOString()} [${client}] ${method} ${detail} → ${outcome}\n`,
+      )
     } catch {
       /* logging never breaks a request */
     }
@@ -437,11 +465,12 @@ export function mcpLaunch(): { command: string; args: string[]; env: Record<stri
   return { command: process.execPath, args: [script], env }
 }
 
-
 export function claudeCodeCommand(): string {
   const { command, args, env } = mcpLaunch()
   const envFlags = Object.entries(env).map(([k, v]) => `--env ${shellQuote(`${k}=${v}`)}`)
-  return ['claude mcp add', SERVER_NAME, '--scope user', ...envFlags, '--', ...[command, ...args].map(shellQuote)].join(' ')
+  return ['claude mcp add', SERVER_NAME, '--scope user', ...envFlags, '--', ...[command, ...args].map(shellQuote)].join(
+    ' ',
+  )
 }
 
 function claudeDesktopConfigFile(): string {
@@ -449,7 +478,9 @@ function claudeDesktopConfigFile(): string {
   return override || path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
 }
 
-type DesktopConfig = { mcpServers?: Record<string, { command?: string; args?: string[]; env?: Record<string, string> }> }
+type DesktopConfig = {
+  mcpServers?: Record<string, { command?: string; args?: string[]; env?: Record<string, string> }>
+}
 
 function readDesktopConfig(file: string): DesktopConfig {
   if (!existsSync(file)) return {}

@@ -243,5 +243,6 @@ export async function reapOrphans(runDir: string, markers: string[]): Promise<vo
   }
   // nginx and httpd write their own pid files (*.nginx-pid, *.httpd-pid); a master that was killed
   // outright leaves its file behind. Nothing of ours is running at this point, so they can all go.
-  for (const f of readdirSync(runDir).filter((n) => /\.(nginx|httpd)-pid$/.test(n))) rmSync(path.join(runDir, f), { force: true })
+  for (const f of readdirSync(runDir).filter((n) => /\.(nginx|httpd)-pid$/.test(n)))
+    rmSync(path.join(runDir, f), { force: true })
 }

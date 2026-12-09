@@ -181,7 +181,12 @@ export function Sidebar({ state, selected, onSelect, onNew, onImport, onLocal, o
     endDrag()
     if (d?.kind === 'site' && d.folder !== f.id) void run('Move site', () => api.moveSiteToFolder(d.id, f.id))
     if (d?.kind === 'folder' && d.id !== f.id) {
-      void run('Move folder', () => api.moveFolder(d.id, state.folders.findIndex((x) => x.id === f.id)))
+      void run('Move folder', () =>
+        api.moveFolder(
+          d.id,
+          state.folders.findIndex((x) => x.id === f.id),
+        ),
+      )
     }
   }
 
@@ -241,7 +246,12 @@ export function Sidebar({ state, selected, onSelect, onNew, onImport, onLocal, o
       </div>
       <div className="list-head">
         <span>Sites</span>
-        <button className="list-head-btn" title="New folder" aria-label="New folder" onClick={() => setEditing({ kind: 'new' })}>
+        <button
+          className="list-head-btn"
+          title="New folder"
+          aria-label="New folder"
+          onClick={() => setEditing({ kind: 'new' })}
+        >
           <FolderPlusIcon />
         </button>
       </div>

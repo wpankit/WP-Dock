@@ -1,14 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import os from 'node:os'
 import path from 'node:path'
-import type {
-  CreateSiteInput,
-  ImportSiteInput,
-  LogKind,
-  MenuItemSpec,
-  PhpLimits,
-  SiteChanges,
-} from '../shared/types'
+import type { CreateSiteInput, ImportSiteInput, LogKind, MenuItemSpec, PhpLimits, SiteChanges } from '../shared/types'
 import { addToClaudeDesktop, ControlServer, mcpInfo } from './control'
 import { isCaTrusted, trustCa } from './https'
 import { dataDir } from './paths'

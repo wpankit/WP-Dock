@@ -83,7 +83,15 @@ export function Copyable({ value, display, secret = false }: { value: string; di
 }
 
 /** Scrolling output that stays on the newest line unless the user scrolls up to read. */
-export function LogView({ text, className = 'log', empty = 'Working…' }: { text: string; className?: string; empty?: string }) {
+export function LogView({
+  text,
+  className = 'log',
+  empty = 'Working…',
+}: {
+  text: string
+  className?: string
+  empty?: string
+}) {
   const ref = useRef<HTMLPreElement>(null)
   const pinned = useRef(true)
   useEffect(() => {
@@ -165,12 +173,23 @@ export interface EnvChoice {
 }
 
 /** PHP / MySQL / web server pickers shared by the create and import dialogs. */
-export function EnvFields({ env, value, onChange }: { env: Environment; value: EnvChoice; onChange(v: EnvChoice): void }) {
+export function EnvFields({
+  env,
+  value,
+  onChange,
+}: {
+  env: Environment
+  value: EnvChoice
+  onChange(v: EnvChoice): void
+}) {
   return (
     <div className="grid3">
       <label className="field">
         <span>Web server</span>
-        <select value={value.webServer} onChange={(e) => onChange({ ...value, webServer: e.target.value as WebServer })}>
+        <select
+          value={value.webServer}
+          onChange={(e) => onChange({ ...value, webServer: e.target.value as WebServer })}
+        >
           {env.webServers.map((w) => (
             <option key={w.id} value={w.id} disabled={!w.available}>
               {w.label}

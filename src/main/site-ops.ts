@@ -10,7 +10,11 @@ import { run, runOk } from './util/proc'
 /** Folder of one site's backups: ~/Library/Application Support/WP Dock/backups/<site>/<backup-id>/ */
 const backupsRoot = (id: string) => dataPath('backups', id)
 
-const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').replace(/-\d{3}Z$/, 'Z')
+const stamp = () =>
+  new Date()
+    .toISOString()
+    .replace(/[:.]/g, '-')
+    .replace(/-\d{3}Z$/, 'Z')
 
 async function folderSize(dir: string): Promise<number> {
   const res = await run('/usr/bin/du', ['-sk', dir])
@@ -105,7 +109,10 @@ export function createBackup(m: SiteManager, id: string, label?: string): Promis
           label: label?.trim() || 'Manual backup',
           size,
         }
-        writeFileSync(path.join(tmp, 'backup.json'), JSON.stringify({ ...meta, url: m.siteUrl(site), php: site.php, mysql: site.mysql }, null, 2))
+        writeFileSync(
+          path.join(tmp, 'backup.json'),
+          JSON.stringify({ ...meta, url: m.siteUrl(site), php: site.php, mysql: site.mysql }, null, 2),
+        )
         renameSync(tmp, dir)
         task.log(`Backup saved (${humanSize(size)})`)
       } catch (err) {

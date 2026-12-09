@@ -252,7 +252,13 @@ function Overview({
 }
 
 function EnvironmentCard({ site, state, run, busy }: { site: Site; state: AppState; run: Run; busy: boolean }) {
-  const initial = { webServer: site.webServer, php: site.php, mysql: site.mysql, https: site.https, xdebug: site.xdebug }
+  const initial = {
+    webServer: site.webServer,
+    php: site.php,
+    mysql: site.mysql,
+    https: site.https,
+    xdebug: site.xdebug,
+  }
   const [draft, setDraft] = useState(initial)
   const [saving, setSaving] = useState(false)
   const changes: SiteChanges = {}
@@ -361,9 +367,7 @@ function EnvironmentCard({ site, state, run, busy }: { site: Site; state: AppSta
           {running && restarts ? 'The site restarts.' : ''}
         </p>
       )}
-      {!xdebugAvailable && (
-        <p className="hint">Xdebug isn’t available for PHP {draft.php} in this build of WP Dock.</p>
-      )}
+      {!xdebugAvailable && <p className="hint">Xdebug isn’t available for PHP {draft.php} in this build of WP Dock.</p>}
       {draft.xdebug && (
         <p className="hint">
           Xdebug connects to your editor on port 9003 for every request. In VS Code, install “PHP Debug” and start
@@ -458,8 +462,8 @@ function DatabaseTab({ site, run }: { site: Site; run: Run }) {
       <section className="card">
         <h2>Tools</h2>
         <p className="muted small">
-          Adminer opens already signed in. TablePlus, Sequel Ace or DBeaver connect with these details while the site
-          is running. In the site shell, <code>wp db cli</code> and <code>mysql</code> already point here.
+          Adminer opens already signed in. TablePlus, Sequel Ace or DBeaver connect with these details while the site is
+          running. In the site shell, <code>wp db cli</code> and <code>mysql</code> already point here.
         </p>
         <div className="row">
           <button className="btn" onClick={() => run('Adminer', () => window.wpdock.openAdminer(site.id))}>
@@ -607,8 +611,8 @@ function BackupsTab({ site, state, run, busy }: { site: Site; state: AppState; r
         </form>
       </div>
       <p className="muted small">
-        Snapshots of the files and database, kept on this Mac. File copies are APFS clones, so they take almost no
-        extra space until files change.
+        Snapshots of the files and database, kept on this Mac. File copies are APFS clones, so they take almost no extra
+        space until files change.
       </p>
       {error && <div className="banner error">{error}</div>}
       {backups?.length === 0 && <div className="muted">No backups yet.</div>}

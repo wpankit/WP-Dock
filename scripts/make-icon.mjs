@@ -14,7 +14,14 @@ const icns = path.join(root, 'build', 'icon.icns')
 app.dock?.hide()
 app.whenReady().then(async () => {
   try {
-    const win = new BrowserWindow({ show: false, width: 1024, height: 1024, useContentSize: true, transparent: true, frame: false })
+    const win = new BrowserWindow({
+      show: false,
+      width: 1024,
+      height: 1024,
+      useContentSize: true,
+      transparent: true,
+      frame: false,
+    })
     const html = `<html><body style="margin:0;background:transparent;overflow:hidden">${svg}</body></html>`
     await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
     await new Promise((r) => setTimeout(r, 300))
@@ -25,7 +32,10 @@ app.whenReady().then(async () => {
     for (const size of [16, 32, 128, 256, 512]) {
       for (const scale of [1, 2]) {
         const px = size * scale
-        const img = px === 1024 ? master : nativeImage.createFromBuffer(master.toPNG()).resize({ width: px, height: px, quality: 'best' })
+        const img =
+          px === 1024
+            ? master
+            : nativeImage.createFromBuffer(master.toPNG()).resize({ width: px, height: px, quality: 'best' })
         writeFileSync(path.join(iconset, `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`), img.toPNG())
       }
     }

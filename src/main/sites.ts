@@ -463,7 +463,13 @@ export class SiteManager {
         await web.start()
         await this.caddy.addSite({ id, domain: site.domain, https: site.https, upstreamPort: site.ports.web })
       } else {
-        await this.caddy.addSite({ id, domain: site.domain, https: site.https, root: p.public, fpmPort: site.ports.fpm })
+        await this.caddy.addSite({
+          id,
+          domain: site.domain,
+          https: site.https,
+          root: p.public,
+          fpmPort: site.ports.fpm,
+        })
       }
       this.setStatus(id, 'running')
     } catch (err) {
@@ -478,7 +484,13 @@ export class SiteManager {
   private async refreshRoute(site: Site): Promise<void> {
     const p = sitePaths(site.path)
     if (site.webServer === 'caddy') {
-      await this.caddy.addSite({ id: site.id, domain: site.domain, https: site.https, root: p.public, fpmPort: site.ports.fpm })
+      await this.caddy.addSite({
+        id: site.id,
+        domain: site.domain,
+        https: site.https,
+        root: p.public,
+        fpmPort: site.ports.fpm,
+      })
     } else {
       await this.caddy.addSite({ id: site.id, domain: site.domain, https: site.https, upstreamPort: site.ports.web })
     }
@@ -514,9 +526,11 @@ export class SiteManager {
     if (RESERVED_SLUGS.has(slug)) throw new Error(`${slug}.localhost is reserved by WP Dock`)
     const domain = `${slug}.localhost`
     if (domain === site.domain) return Promise.resolve(site)
-    if (this.sites.some((s) => s.id !== id && s.domain === domain)) throw new Error(`${domain} is already used by another site`)
+    if (this.sites.some((s) => s.id !== id && s.domain === domain))
+      throw new Error(`${domain} is already used by another site`)
     const status = this.status(id)
-    if (status === 'provisioning' || status === 'busy') throw new Error('Wait for the current job on this site to finish')
+    if (status === 'provisioning' || status === 'busy')
+      throw new Error('Wait for the current job on this site to finish')
     return this.exclusive(id, () =>
       this.tasks.run(id, 'Changing the site address', async (task) => {
         const wasRunning = this.status(id) === 'running'
@@ -758,7 +772,14 @@ export class SiteManager {
       task.log(`Starting MySQL ${site.mysql}…`)
       const db = await this.startDb(site, task)
       await db.createDatabase(site.db.name)
-      await importSiteFiles({ site, zipPath: input.zipPath, sqlPath: input.sqlPath, newUrl: this.siteUrl(site), mysql: db, task })
+      await importSiteFiles({
+        site,
+        zipPath: input.zipPath,
+        sqlPath: input.sqlPath,
+        newUrl: this.siteUrl(site),
+        mysql: db,
+        task,
+      })
     })
   }
 
@@ -898,7 +919,9 @@ export class SiteManager {
   }
 
   private folderName(name: string, except?: string): string {
-    const clean = String(name ?? '').trim().replace(/\s+/g, ' ')
+    const clean = String(name ?? '')
+      .trim()
+      .replace(/\s+/g, ' ')
     if (!clean) throw new Error('Give the folder a name')
     if (clean.length > 60) throw new Error('Folder names can be up to 60 characters')
     const clash = this.folders.find((f) => f.id !== except && f.name.toLowerCase() === clean.toLowerCase())
@@ -1000,7 +1023,11 @@ export class SiteManager {
 
   async wpDebugEnabled(id: string): Promise<boolean> {
     const site = this.get(id)
-    const res = await wpCli({ sitePath: site.path, php: site.php }, ['config', 'get', 'WP_DEBUG', '--type=constant'], false)
+    const res = await wpCli(
+      { sitePath: site.path, php: site.php },
+      ['config', 'get', 'WP_DEBUG', '--type=constant'],
+      false,
+    )
     return res.code === 0 && ['1', 'true'].includes(res.stdout.trim().toLowerCase())
   }
 

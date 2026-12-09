@@ -165,7 +165,11 @@ export class SiteWebServer {
     readonly site: WebServerSite,
     private readonly runDir: string,
   ) {
-    this.proc = new ManagedProcess(`${kind}-${site.id}`, runDir, path.join(sitePaths(site.path).logs, `${kind}.out.log`))
+    this.proc = new ManagedProcess(
+      `${kind}-${site.id}`,
+      runDir,
+      path.join(sitePaths(site.path).logs, `${kind}.out.log`),
+    )
   }
 
   get running() {

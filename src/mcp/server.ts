@@ -88,7 +88,12 @@ const TOOLS: Tool[] = [
           items: { type: 'string' },
           description: 'WP-CLI arguments without the leading "wp", one per item.',
         },
-        timeout_seconds: { type: 'integer', minimum: 5, maximum: 900, description: 'Stop the command after this long. Default 120.' },
+        timeout_seconds: {
+          type: 'integer',
+          minimum: 5,
+          maximum: 900,
+          description: 'Stop the command after this long. Default 120.',
+        },
       },
       ['site', 'args'],
     ),
@@ -113,7 +118,7 @@ const TOOLS: Tool[] = [
     name: 'query_database',
     title: 'Query the database',
     description:
-      "Runs one read-only SQL statement (SELECT, SHOW, DESCRIBE, EXPLAIN or WITH … SELECT) on the site's WordPress database and returns tab-separated rows with a header line, up to 500 rows. Table names use the site's prefix (usually wp_; SHOW TABLES lists them). To change data, use run_wp_cli with [\"db\", \"query\", \"…\"].",
+      'Runs one read-only SQL statement (SELECT, SHOW, DESCRIBE, EXPLAIN or WITH … SELECT) on the site\'s WordPress database and returns tab-separated rows with a header line, up to 500 rows. Table names use the site\'s prefix (usually wp_; SHOW TABLES lists them). To change data, use run_wp_cli with ["db", "query", "…"].',
     inputSchema: object({ site: SITE, sql: { type: 'string', description: 'One SQL statement.' } }, ['site', 'sql']),
     annotations: readOnly,
   },
@@ -164,7 +169,10 @@ const TOOLS: Tool[] = [
     title: 'Back up a site',
     description:
       "Saves a backup of the site's files and database inside WP Dock. Make one before risky changes; the user can restore it from the site's Backups tab.",
-    inputSchema: object({ site: SITE, label: { type: 'string', description: 'A short note, e.g. "Before updating plugins".' } }, ['site']),
+    inputSchema: object(
+      { site: SITE, label: { type: 'string', description: 'A short note, e.g. "Before updating plugins".' } },
+      ['site'],
+    ),
     annotations: changes,
   },
 ]
@@ -211,7 +219,10 @@ function appBundle(): string | null {
 /** True when the user switched off "Allow AI tools" in WP Dock → Settings (the app then closes the socket). */
 function aiToolsOff(): boolean {
   try {
-    return (JSON.parse(readFileSync(path.join(DATA_DIR, 'settings.json'), 'utf8')) as { aiAccess?: boolean }).aiAccess === false
+    return (
+      (JSON.parse(readFileSync(path.join(DATA_DIR, 'settings.json'), 'utf8')) as { aiAccess?: boolean }).aiAccess ===
+      false
+    )
   } catch {
     return false
   }
@@ -219,7 +230,9 @@ function aiToolsOff(): boolean {
 
 async function openApp(): Promise<void> {
   if (aiToolsOff()) {
-    throw new Error('AI tools are turned off in WP Dock. Turn on "Allow AI tools" in WP Dock → Settings, then try again.')
+    throw new Error(
+      'AI tools are turned off in WP Dock. Turn on "Allow AI tools" in WP Dock → Settings, then try again.',
+    )
   }
   const bundle = appBundle()
   if (!bundle) throw new Error("WP Dock isn't running. Open it and try again.")

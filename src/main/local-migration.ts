@@ -139,7 +139,7 @@ export function migrateFromLocal(m: SiteManager, localId: string): string {
     if (d.php && nearestPhp(d.php) !== d.php.split('.').slice(0, 2).join('.')) {
       task.log(`PHP ${d.php} isn't available in WP Dock; using PHP ${site.php}`)
     }
-    task.log('Copying files (APFS clone, Local\'s copy is not touched)…')
+    task.log("Copying files (APFS clone, Local's copy is not touched)…")
     await cloneDir(srcPublic, sitePaths(site.path).public)
     site.wpVersion = wpVersionOf(sitePaths(site.path).public)
 
@@ -161,7 +161,12 @@ export function migrateFromLocal(m: SiteManager, localId: string): string {
       mkdirSync(path.dirname(cnf), { recursive: true })
       writeFileSync(cnf, `[client]\nuser=${localUser}\npassword=${localPassword}\n${where}\n`, { mode: 0o600 })
       try {
-        await dumpDatabase(path.join(clientBinDir(site.mysql), 'mysqldump'), [`--defaults-file=${cnf}`], site.db.name, dump)
+        await dumpDatabase(
+          path.join(clientBinDir(site.mysql), 'mysqldump'),
+          [`--defaults-file=${cnf}`],
+          site.db.name,
+          dump,
+        )
         db = await m.startDb(site, task)
         await db.createDatabase(site.db.name)
         await importDump(site, db, dump, task)
@@ -170,9 +175,12 @@ export function migrateFromLocal(m: SiteManager, localId: string): string {
         rmSync(dump, { force: true })
       }
     } else if (existsSync(path.join(localDataDir, 'mysql'))) {
-      if (statuses[rec.id] === 'running') throw new Error('Local reports this site as running but its database is not reachable; stop it in Local and try again')
+      if (statuses[rec.id] === 'running')
+        throw new Error(
+          'Local reports this site as running but its database is not reachable; stop it in Local and try again',
+        )
       // Site is stopped in Local: clone its data folder and open the copy with our own MySQL server.
-      task.log('Copying the database folder (Local\'s copy is not touched)…')
+      task.log("Copying the database folder (Local's copy is not touched)…")
       await cloneDir(localDataDir, mysqlPaths(site.id).data)
       task.log(`Opening it with MySQL ${site.mysql} (upgrades the copy in place)…`)
       db = await m.startDb(site, task, localPassword)

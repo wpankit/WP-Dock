@@ -67,7 +67,7 @@ export function ImportDialog({ state, onClose, onCreated }: Props) {
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Client site" />
           <small>
             {slugPreview(name)}
-              {hostSuffix(state)}
+            {hostSuffix(state)}
           </small>
         </label>
         <EnvFields env={state.env} value={env} onChange={setEnv} />

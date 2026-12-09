@@ -1,4 +1,13 @@
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs'
 import { createGunzip } from 'node:zlib'
 import path from 'node:path'
 import type { Site } from '../shared/types'
@@ -286,6 +295,8 @@ export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, t
   await rewriteSiteUrl(site, mysql, newUrl, task)
   site.admin = { user: await detectAdmin(site), password: null, email: '' }
   task.log(
-    site.admin.user ? `One-click login will use the "${site.admin.user}" administrator` : 'No administrator account found',
+    site.admin.user
+      ? `One-click login will use the "${site.admin.user}" administrator`
+      : 'No administrator account found',
   )
 }

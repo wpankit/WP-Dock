@@ -39,9 +39,9 @@ export function LocalDialog({ onClose, onCreated }: Props) {
   return (
     <Modal title="Migrate from Local" onClose={onClose} wide>
       <p className="muted small">
-        Copies a site's files and database into WP Dock. Local and its copy of the site are left exactly as they
-        are, so you can switch back any time. Running sites are exported live; stopped ones are copied directly. Sites
-        in a Local group go into a WP Dock folder with the same name.
+        Copies a site's files and database into WP Dock. Local and its copy of the site are left exactly as they are, so
+        you can switch back any time. Running sites are exported live; stopped ones are copied directly. Sites in a
+        Local group go into a WP Dock folder with the same name.
       </p>
       {sites && sites.length > 6 && (
         <input

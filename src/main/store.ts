@@ -35,7 +35,10 @@ export function loadSettings(): Settings {
   const settings: Settings = {
     sitesRoot: saved.sitesRoot || defaultSitesRoot(),
     ports: Object.fromEntries(
-      Object.entries(DEFAULT_PORTS).map(([k, v]) => [k, Number((saved.ports as unknown as Record<string, number> | undefined)?.[k]) || v]),
+      Object.entries(DEFAULT_PORTS).map(([k, v]) => [
+        k,
+        Number((saved.ports as unknown as Record<string, number> | undefined)?.[k]) || v,
+      ]),
     ) as Settings['ports'],
     aiAccess: saved.aiAccess !== false,
   }

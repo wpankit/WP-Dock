@@ -12,7 +12,14 @@ async function listeners(port: number): Promise<string[]> {
   const { stdout } = await execFileP('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fc']).catch(() => ({
     stdout: '',
   }))
-  return [...new Set(stdout.split('\n').filter((l) => l.startsWith('c')).map((l) => l.slice(1)))]
+  return [
+    ...new Set(
+      stdout
+        .split('\n')
+        .filter((l) => l.startsWith('c'))
+        .map((l) => l.slice(1)),
+    ),
+  ]
 }
 
 /** True when something already answers on this port on the loopback interface (IPv4 or IPv6). */
@@ -33,8 +40,7 @@ export async function portHolder(port: number): Promise<string | null> {
 
 /** A site served by Caddy itself (PHP over FastCGI), or by its own nginx/Apache that Caddy proxies to. */
 export type CaddySite = { id: string; domain: string; https?: boolean } & (
-  | { root: string; fpmPort: number }
-  | { upstreamPort: number }
+  { root: string; fpmPort: number } | { upstreamPort: number }
 )
 
 const SERVERS = ['wpdock_http', 'wpdock_https'] as const

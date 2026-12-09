@@ -1,5 +1,13 @@
 import { spawn } from 'node:child_process'
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import {
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createGunzip, createGzip } from 'node:zlib'
@@ -103,7 +111,9 @@ export class MysqlServer {
     const recorded = existsSync(this.versionFile) ? readFileSync(this.versionFile, 'utf8').trim() : null
     // Newer servers upgrade older data in place (8.0 -> 8.4); going back down is impossible.
     if (recorded && recorded.localeCompare(this.opts.version, undefined, { numeric: true }) > 0) {
-      throw new Error(`This database was written by MySQL ${recorded} and can't be opened by MySQL ${this.opts.version}`)
+      throw new Error(
+        `This database was written by MySQL ${recorded} and can't be opened by MySQL ${this.opts.version}`,
+      )
     }
     mkdirSync(this.paths.tmp, { recursive: true })
     mkdirSync(path.dirname(this.socket), { recursive: true })

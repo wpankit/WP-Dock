@@ -167,8 +167,8 @@ function AiTools() {
         <div>
           <strong>AI tools</strong>
           <small>
-            Let Claude Desktop, Claude Code and other MCP apps list, start and stop your sites, run WP-CLI, read logs and
-            query databases (read-only). They can’t delete sites, and every request is logged.
+            Let Claude Desktop, Claude Code and other MCP apps list, start and stop your sites, run WP-CLI, read logs
+            and query databases (read-only). They can’t delete sites, and every request is logged.
           </small>
         </div>
         <Toggle
@@ -186,7 +186,12 @@ function AiTools() {
               <small>{DESKTOP_STATUS[desktop]}</small>
             </div>
             {(desktop === 'not-added' || desktop === 'outdated') && (
-              <button type="button" className="btn small" disabled={busy} onClick={() => void act(() => api.addToClaudeDesktop())}>
+              <button
+                type="button"
+                className="btn small"
+                disabled={busy}
+                onClick={() => void act(() => api.addToClaudeDesktop())}
+              >
                 {desktop === 'outdated' ? 'Update' : 'Connect'}
               </button>
             )}
@@ -203,7 +208,9 @@ function AiTools() {
           </button>
         </>
       )}
-      {info.enabled && !info.running && <div className="banner error">The connection for AI tools couldn’t start; see the app log.</div>}
+      {info.enabled && !info.running && (
+        <div className="banner error">The connection for AI tools couldn’t start; see the app log.</div>
+      )}
       {error && <div className="banner error">{error}</div>}
     </section>
   )

@@ -19,6 +19,9 @@ import { ManagedProcess, isPortFree, run, runOk, sleep, waitForPort } from '../u
 export const MYSQL_USER = 'root'
 export const MYSQL_PASSWORD = 'root'
 
+/** MySQL 5.x (5.7): no X plugin, and no utf8mb4_0900_* collations or utf8mb3 names in what it reads. */
+export const isMysql5 = (version: string) => version.startsWith('5.')
+
 export interface MysqlServerOptions {
   siteId: string
   version: string
@@ -131,7 +134,8 @@ export class MysqlServer {
       `--port=${this.opts.port}`,
       '--bind-address=127.0.0.1',
       `--socket=${this.socket}`,
-      '--mysqlx=OFF',
+      // 5.7 has no X Protocol server to turn off (and rejects the option).
+      ...(isMysql5(this.opts.version) ? [] : ['--mysqlx=OFF']),
       '--skip-name-resolve',
       `--pid-file=${this.dataDir}.pid`,
       `--log-error=${this.opts.logFile}`,
@@ -221,9 +225,14 @@ export class MysqlServer {
     return stdout.trim() === name
   }
 
-  /** Stream a .sql or .sql.gz file into a database (never loads it into memory). */
+  /**
+   * Stream a .sql or .sql.gz file into a database (never loads it into memory). On MySQL 5.7, collations
+   * and charset names only MySQL 8 knows are rewritten on the way in (a dump from an 8.x site or host).
+   */
   importSql(database: string, file: string, onProgress?: (fraction: number) => void): Promise<void> {
-    return importSqlFile(this.bin('mysql'), this.clientCnf, database, file, onProgress)
+    return importSqlFile(this.bin('mysql'), this.clientCnf, database, file, onProgress, {
+      downgradeTo57: isMysql5(this.opts.version),
+    })
   }
 
   /** Dump one database to .sql or .sql.gz. */
@@ -232,12 +241,93 @@ export class MysqlServer {
   }
 }
 
+/**
+ * Rewrites what MySQL 8 writes into a dump and 5.7 can't read, in the dump's DDL only (lines that aren't
+ * INSERTs or REPLACEs, so table data is never touched):
+ *   utf8mb4_0900_bin, utf8mb4_0900_as_cs -> utf8mb4_bin
+ *   other utf8mb4_*0900_* collations     -> utf8mb4_unicode_520_ci (what WordPress itself falls back to)
+ *   utf8mb3_* collations / utf8mb3       -> utf8_* / utf8 (8.0.30+ spells the 3-byte charset utf8mb3)
+ * Exported for tests.
+ */
+export function rewriteLineFor57(line: string): string {
+  return line
+    .replace(/\butf8mb4_(?:[a-z]+_)*0900_(?:bin|as_cs)\b/g, 'utf8mb4_bin')
+    .replace(/\butf8mb4_(?:[a-z]+_)*0900_[a-z_]+\b/g, 'utf8mb4_unicode_520_ci')
+    .replace(/\butf8mb3_/g, 'utf8_')
+    .replace(/\butf8mb3\b/g, 'utf8')
+}
+
+/**
+ * Stream version of rewriteLineFor57. Data lines (INSERT/REPLACE) pass straight through as they arrive,
+ * however long; other lines are held until their newline and rewritten. Byte-exact for everything it
+ * doesn't rewrite.
+ */
+function downgradeStream(): Transform {
+  const DATA = [Buffer.from('INSERT '), Buffer.from('REPLACE ')]
+  const DECIDE = Math.max(...DATA.map((d) => d.length))
+  let state: 'new' | 'pass' | 'hold' = 'new'
+  let held: Buffer[] = []
+  let heldLen = 0
+  const fix = (line: Buffer): Buffer => {
+    // latin1 maps bytes 1:1, so non-ASCII text survives the round trip unchanged.
+    const text = line.toString('latin1')
+    const out = rewriteLineFor57(text)
+    return out === text ? line : Buffer.from(out, 'latin1')
+  }
+  const takeHeld = (): Buffer => {
+    const line = held.length === 1 ? held[0] : Buffer.concat(held, heldLen)
+    held = []
+    heldLen = 0
+    return line
+  }
+  return new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      const out: Buffer[] = []
+      let pos = 0
+      while (pos < chunk.length) {
+        const nl = chunk.indexOf(10, pos)
+        const eol = nl !== -1
+        const piece = chunk.subarray(pos, eol ? nl + 1 : chunk.length)
+        pos += piece.length
+        if (state === 'pass') {
+          out.push(piece)
+          if (eol) state = 'new'
+          continue
+        }
+        held.push(piece)
+        heldLen += piece.length
+        if (state === 'new') {
+          if (heldLen < DECIDE && !eol) continue
+          const head = takeHeld()
+          if (DATA.some((d) => head.subarray(0, d.length).equals(d))) {
+            out.push(head)
+            state = eol ? 'new' : 'pass'
+            continue
+          }
+          held = [head]
+          heldLen = head.length
+          state = 'hold'
+        }
+        if (eol) {
+          out.push(fix(takeHeld()))
+          state = 'new'
+        }
+      }
+      cb(null, out.length ? Buffer.concat(out) : undefined)
+    },
+    flush(cb) {
+      cb(null, heldLen ? fix(takeHeld()) : undefined)
+    },
+  })
+}
+
 export async function importSqlFile(
   mysqlBin: string,
   clientCnf: string,
   database: string,
   file: string,
   onProgress?: (fraction: number) => void,
+  opts: { downgradeTo57?: boolean } = {},
 ): Promise<void> {
   const size = statSync(file).size || 1
   let read = 0
@@ -255,6 +345,7 @@ export async function importSqlFile(
   })
   let input: NodeJS.ReadableStream = createReadStream(file).pipe(counter)
   if (file.endsWith('.gz')) input = input.pipe(createGunzip())
+  if (opts.downgradeTo57) input = input.pipe(downgradeStream())
   await runOk(
     mysqlBin,
     [`--defaults-extra-file=${clientCnf}`, '--default-character-set=utf8mb4', '--max-allowed-packet=1G', database],

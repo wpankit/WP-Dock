@@ -34,6 +34,16 @@ const LABEL: Record<RuntimeKind, string> = { php: 'PHP', mysql: 'MySQL' }
 const MARKER: Record<RuntimeKind, string> = { php: 'php-fpm', mysql: path.join('bin', 'mysqld') }
 const sha256s = (spec as { sha256?: Record<string, string> }).sha256 ?? {}
 
+/**
+ * PHP versions static-php-cli doesn't build (7.4) come from WP Dock's own builds (scripts/build-php74.sh):
+ * one archive with php, php-fpm and the zend_extensions it needs (opcache.so, and xdebug.so when `xdebug`).
+ */
+interface PhpBuild {
+  url: string
+  xdebug?: boolean
+}
+const phpBuilds = (spec.php as { builds?: Record<string, PhpBuild> }).builds ?? {}
+
 export function fullVersion(kind: RuntimeKind, minor: string): string {
   if (kind === 'php') return (spec.php.versions as Record<string, string>)[minor] ?? minor
   return (spec.mysql.versions as Record<string, { version: string }>)[minor]?.version ?? minor
@@ -57,6 +67,29 @@ function requireDir(kind: RuntimeKind, minor: string): string {
 
 export const phpBin = (minor: string) => path.join(requireDir('php', minor), 'php')
 export const phpFpmBin = (minor: string) => path.join(requireDir('php', minor), 'php-fpm')
+
+/**
+ * A zend_extension shipped next to the PHP binaries (PHP 7.4's opcache.so and xdebug.so). The 8.x static
+ * builds have OPcache compiled in and take Xdebug from vendor/xdebug instead.
+ */
+export function phpZendExtension(minor: string, name: 'opcache' | 'xdebug'): string | null {
+  const dir = installDir('php', minor)
+  const so = dir ? path.join(dir, `${name}.so`) : null
+  return so && existsSync(so) ? so : null
+}
+
+/** Xdebug for a PHP version: the one in its download, else the one built into vendor/xdebug. */
+export function xdebugSo(minor: string): string | null {
+  const own = phpZendExtension(minor, 'xdebug')
+  if (own) return own
+  return existsSync(bin.xdebug(minor)) ? bin.xdebug(minor) : null
+}
+
+/** PHP versions that have Xdebug, installed or not (a download that ships Xdebug counts). */
+function xdebugVersions(): string[] {
+  return PHP_VERSIONS.filter((v) => xdebugSo(v) !== null || phpBuilds[v]?.xdebug === true)
+}
+
 export const mysqlBase = (minor: string) => requireDir('mysql', minor)
 export const mysqlBinDir = (minor: string) => path.join(requireDir('mysql', minor), 'bin')
 
@@ -84,7 +117,7 @@ export function nearestPhp(version: string): string {
   return byVersion(minor, PHP_VERSIONS[0]) < 0 ? PHP_VERSIONS[0] : PHP_VERSIONS[PHP_VERSIONS.length - 1]
 }
 
-/** Closest supported MySQL for a server version like "8.0.35" (5.7 data is upgraded in place by 8.0). */
+/** Closest supported MySQL for a server version like "5.7.28" or "8.0.35" (5.6 maps to 5.7, 8.1+ to the newest). */
 export function nearestMysql(version: string): string {
   const minor = version.split('.').slice(0, 2).join('.')
   if (MYSQL_VERSIONS.includes(minor)) return minor
@@ -105,7 +138,7 @@ export function environment(): Environment {
     mysql: opts('mysql', MYSQL_VERSIONS),
     webServers,
     defaults: { php: DEFAULT_PHP, mysql: DEFAULT_MYSQL, webServer: defaultWeb },
-    xdebug: PHP_VERSIONS.filter((v) => existsSync(bin.xdebug(v))),
+    xdebug: xdebugVersions(),
   }
 }
 
@@ -170,10 +203,18 @@ async function installPhp(minor: string, report: InstallReporter): Promise<void>
   const out = path.join(tmp, 'out')
   mkdirSync(out, { recursive: true })
   try {
-    for (const kind of ['cli', 'fpm']) {
-      const archive = path.join(tmp, `${kind}.tar.gz`)
-      await downloadFirst([fill(spec.php.url, { version, kind })], archive, `php-${version}-${kind}`, report)
+    const own = phpBuilds[minor]
+    if (own) {
+      // WP Dock's own build: one flat archive (php, php-fpm, opcache.so, xdebug.so).
+      const archive = path.join(tmp, 'php.tar.gz')
+      await downloadFirst([fill(own.url, { version })], archive, `php-${version}`, report)
       await runOk('/usr/bin/tar', ['-xzf', archive, '-C', out])
+    } else {
+      for (const kind of ['cli', 'fpm']) {
+        const archive = path.join(tmp, `${kind}.tar.gz`)
+        await downloadFirst([fill(spec.php.url, { version, kind })], archive, `php-${version}-${kind}`, report)
+        await runOk('/usr/bin/tar', ['-xzf', archive, '-C', out])
+      }
     }
     for (const b of ['php', 'php-fpm']) chmodSync(path.join(out, b), 0o755)
     const dest = dataPath('services', 'php', minor)

@@ -81,6 +81,8 @@ Quitting the app (or sending it `SIGINT` or `SIGTERM`) stops every server it sta
 | `npm run fetch-binaries` | Download PHP, MySQL, Caddy, Mailpit, WP-CLI and Adminer |
 | `npm run build-webservers` | Compile nginx and Apache httpd |
 | `npm run build-xdebug` | Compile Xdebug for each bundled PHP version |
+| `npm run build-php74` | Compile PHP 7.4 (cli, fpm, opcache) and Xdebug 3.1 into a release tarball |
+| `npm run build-mysql57` | Compile MySQL 5.7 into a release tarball |
 | `npm run icon` | Render `build/icon.icns` from `build/icon.svg` |
 | `npm run dist` | Build a signed DMG (notarized when the Apple variables are set) |
 | `npm run dist:unsigned` | Build an ad-hoc signed DMG for testing |
@@ -88,7 +90,8 @@ Quitting the app (or sending it `SIGINT` or `SIGTERM`) stops every server it sta
 ## Project layout
 
 ```
-scripts/              fetch-binaries.mjs + binaries.json, build-webservers.sh, build-xdebug.sh, make-icon.mjs
+scripts/              fetch-binaries.mjs + binaries.json, build-webservers.sh, build-xdebug.sh,
+                      build-php74.sh, build-mysql57.sh, make-icon.mjs
 build/                entitlements, icon.svg (packaging inputs)
 resources/            THIRD_PARTY_NOTICES.md (shipped in the app)
 docs/                 this guide and the README screenshots
@@ -133,8 +136,9 @@ Binaries are never committed: `vendor/` is gitignored and filled by three script
 | WP-CLI | GitHub release phar | SHA-512 from the release |
 | Adminer | GitHub release `adminer-<v>-mysql-en.php` | no published checksum |
 
-The app's on-demand downloads check an optional top-level `sha256` map in `binaries.json`
-(file name → hash) when you fill it in.
+The app's on-demand downloads (and `fetch-binaries`) check the top-level `sha256` map in
+`binaries.json` when it has an entry for the download: keys are `php-<version>-<cli|fpm>`,
+`php-<version>` for WP Dock's own PHP builds, and `mysql-<version>`.
 
 Only the versions in `bundled` (PHP 8.3, MySQL 8.4) go into `vendor/`; the others listed in
 `versions` are what the app offers to download on demand, from the same URLs. Each download is
@@ -154,6 +158,45 @@ remove their scratch folders.
 
 When you change a bundled component or its version, update
 [`resources/THIRD_PARTY_NOTICES.md`](../resources/THIRD_PARTY_NOTICES.md) to match.
+
+### PHP 7.4 and MySQL 5.7
+
+Nobody publishes these for Apple silicon (static-php-cli starts at PHP 8.1 for macOS, and Oracle
+never shipped an arm64 MySQL 5.7), so WP Dock builds them itself and serves them from its own
+GitHub releases. They are on-demand versions only, never in `vendor/`.
+
+- `npm run build-php74` (`scripts/build-php74.sh`) builds PHP 7.4.33 with the same extensions as
+  the 8.x builds except imagick, plus `opcache.so` and Xdebug 3.1.6 (`xdebug.so`). OpenSSL, ICU,
+  libpng, libjpeg-turbo, libwebp, FreeType, libzip, libsodium and Oniguruma are built from
+  checksum-verified source and linked statically; libxml2, libxslt, curl, SQLite, zlib, bzip2,
+  iconv and libedit come from macOS. Needs Xcode's command line tools and `autoconf` (for
+  Xdebug's `phpize`; `brew install autoconf`). About 6 minutes on an M-series Mac.
+- `npm run build-mysql57` (`scripts/build-mysql57.sh`) builds MySQL 5.7.44 from Oracle's
+  `mysql-boost` source with a static OpenSSL 3.5. About 3 minutes.
+
+Both run in a scratch folder (`WPDOCK_BUILD_DIR`, default `$TMPDIR/wp-dock-php74-build` and `$TMPDIR/wp-dock-mysql57-build`), check every
+binary links only macOS system libraries, load-test the result (PHP: every extension, OPcache and
+Xdebug under the CLI and a FastCGI request to FPM; MySQL: initialize, start with the app's
+options, utf8mb4, TLS, dump, shutdown), and write `<name>.tar.gz` and `<name>.tar.gz.sha256` to
+`dist/binaries/` (or `--out DIR`). `--install DATA_DIR` also unpacks the result into a data
+folder's `services/`, for trying it without a release. `--force` rebuilds, `--clean` starts over.
+
+To publish a build (this is public, so only when you mean to):
+
+1. Create the release the URL in `binaries.json` points at, with the tarball attached:
+
+   ```bash
+   gh release create binaries-php-7.4.33 dist/binaries/php-7.4.33-macos14-arm64.tar.gz \
+     --title "PHP 7.4.33 for WP Dock" --notes "Built by scripts/build-php74.sh"
+   gh release create binaries-mysql-5.7.44 dist/binaries/mysql-5.7.44-macos14-arm64.tar.gz \
+     /path/to/mysql-boost-5.7.44.tar.gz --title "MySQL 5.7.44 for WP Dock" \
+     --notes "Built by scripts/build-mysql57.sh from the attached source"
+   ```
+
+   Attach Oracle's source archive (it's in the build folder's `downloads/`) to the MySQL release,
+   so the GPL's corresponding source sits next to the binaries.
+
+2. Put each tarball's SHA-256 (from its `.sha256` file) in the `sha256` map in `binaries.json`.
 
 ## Building the app
 

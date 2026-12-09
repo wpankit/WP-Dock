@@ -1,14 +1,60 @@
 {
-  "$comment": "Pinned server binaries for WP Dock (macOS arm64). Run `npm run fetch-binaries` after changing a version.",
+  "$comment": "Server binaries for WP Dock (macOS arm64). `bundled` versions are fetched into ./vendor by `npm run fetch-binaries` and shipped inside the app; the other versions are downloaded by the app on first use into ~/Library/Application Support/WP Dock/services.",
   "php": {
-    "versions": ["8.3.32"],
+    "default": "8.3",
+    "bundled": ["8.3"],
+    "versions": {
+      "8.0": "8.0.30",
+      "8.1": "8.1.34",
+      "8.2": "8.2.32",
+      "8.3": "8.3.32",
+      "8.4": "8.4.23",
+      "8.5": "8.5.8"
+    },
     "url": "https://dl.static-php.dev/static-php-cli/bulk/php-{version}-{kind}-macos-aarch64.tar.gz"
   },
   "mysql": {
-    "version": "8.4.13",
-    "urls": [
-      "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-{version}-macos15-arm64.tar.gz",
-      "https://cdn.mysql.com/archives/mysql-8.4/mysql-{version}-macos15-arm64.tar.gz"
+    "default": "8.4",
+    "bundled": ["8.4"],
+    "versions": {
+      "8.0": {
+        "version": "8.0.46",
+        "urls": [
+          "https://cdn.mysql.com/Downloads/MySQL-8.0/mysql-{version}-macos15-arm64.tar.gz",
+          "https://cdn.mysql.com/archives/mysql-8.0/mysql-{version}-macos15-arm64.tar.gz"
+        ]
+      },
+      "8.4": {
+        "version": "8.4.13",
+        "urls": [
+          "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-{version}-macos15-arm64.tar.gz",
+          "https://cdn.mysql.com/archives/mysql-8.4/mysql-{version}-macos15-arm64.tar.gz"
+        ]
+      }
+    },
+    "prune": [
+      "bin/mysqld-debug",
+      "lib/plugin/debug",
+      "lib/mecab",
+      "lib/libmysqlclient.a",
+      "include",
+      "docs",
+      "man",
+      "mysql-test",
+      "bin/myisam_ftdump",
+      "bin/myisamchk",
+      "bin/myisamlog",
+      "bin/myisampack",
+      "bin/mysql_migrate_keyring",
+      "bin/mysqlslap",
+      "bin/mysql_secure_installation",
+      "bin/mysqld_multi",
+      "bin/mysqld_safe",
+      "bin/mysql_config",
+      "bin/mysql_config_editor",
+      "bin/mysqldumpslow",
+      "bin/innochecksum",
+      "bin/ibd2sdi"
     ]
   },
   "caddy": {

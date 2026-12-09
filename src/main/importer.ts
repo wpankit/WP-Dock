@@ -1,37 +1,20 @@
-import {
-  createReadStream,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-} from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { createGunzip } from 'node:zlib'
 import path from 'node:path'
 import type { Site } from '../shared/types'
 import { sitePaths } from './paths'
-import type { MysqlService } from './services/mysql'
+import type { MysqlServer } from './services/mysql'
 import { wpCli } from './services/php'
-import type { Task } from './sites'
+import type { Task } from './tasks'
 import { runOk } from './util/proc'
 
-interface ImportArgs {
-  site: Site
-  zipPath: string
-  sqlPath: string
-  newUrl: string
-  mysql: MysqlService
-  task: Task
-}
-
-function size(file: string): string {
-  const b = statSync(file).size
+export function humanSize(b: number): string {
   if (b >= 1024 ** 3) return `${(b / 1024 ** 3).toFixed(2)} GB`
   if (b >= 1024 ** 2) return `${(b / 1024 ** 2).toFixed(1)} MB`
   return `${Math.max(1, Math.round(b / 1024))} KB`
 }
+
+const size = (file: string) => humanSize(statSync(file).size)
 
 const SKIP_DIRS = new Set(['__MACOSX', '.git', 'node_modules'])
 
@@ -46,6 +29,24 @@ function findWpRoot(dir: string, depth = 0): string | null {
     if (found) return found
   }
   return null
+}
+
+/** Largest .sql / .sql.gz in an unpacked archive, outside the WordPress folder (WP Dock and Local exports ship one). */
+function findSqlDump(dir: string, wpRoot: string | null): string | null {
+  let best: { file: string; size: number } | null = null
+  const walk = (d: string, level: number) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name)
+      if (e.isDirectory()) {
+        if (level < 3 && !SKIP_DIRS.has(e.name) && full !== wpRoot) walk(full, level + 1)
+      } else if (/\.sql(\.gz)?$/i.test(e.name)) {
+        const s = statSync(full).size
+        if (!best || s > best.size) best = { file: full, size: s }
+      }
+    }
+  }
+  walk(dir, 0)
+  return (best as { file: string } | null)?.file ?? null
 }
 
 /** A zip of just wp-content (themes/plugins/uploads at its top level). */
@@ -73,7 +74,8 @@ async function sqlHead(file: string, bytes = 8 * 1024 * 1024): Promise<string> {
   })
 }
 
-function prefixFromConfig(wpConfig: string): string | null {
+export function tablePrefix(sitePath: string): string | null {
+  const wpConfig = path.join(sitePaths(sitePath).public, 'wp-config.php')
   if (!existsSync(wpConfig)) return null
   const m = readFileSync(wpConfig, 'utf8').match(/\$table_prefix\s*=\s*['"]([A-Za-z0-9_]+)['"]/)
   return m ? m[1] : null
@@ -84,55 +86,24 @@ function prefixFromSql(head: string): string | null {
   return m ? m[1] : null
 }
 
-function wpVersionOf(publicDir: string): string {
+export function wpVersionOf(publicDir: string): string {
   const file = path.join(publicDir, 'wp-includes', 'version.php')
   if (!existsSync(file)) return ''
   return readFileSync(file, 'utf8').match(/\$wp_version\s*=\s*'([^']+)'/)?.[1] ?? ''
 }
 
-/**
- * Import a site from a .zip of the WordPress files (full install or just wp-content) and a .sql or
- * .sql.gz dump: unpack, point wp-config at the local database, stream the dump in, then rewrite the
- * old URL to the local one with WP-CLI's serialization-safe search-replace.
- */
-export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, task }: ImportArgs): Promise<void> {
-  const p = sitePaths(site.path)
-  const wp = { sitePath: site.path, phpVersion: site.phpVersion, onLine: task.log }
-  const staging = path.join(site.path, '.import')
-  rmSync(staging, { recursive: true, force: true })
+const SAFE = ['--skip-plugins', '--skip-themes']
+const wpOf = (site: Site, task?: Task) => ({
+  sitePath: site.path,
+  php: site.php,
+  mysql: site.mysql,
+  onLine: task?.log,
+})
 
-  task.log(`Unpacking ${path.basename(zipPath)} (${size(zipPath)})…`)
-  await runOk('/usr/bin/ditto', ['-x', '-k', zipPath, staging])
-  rmSync(path.join(staging, '__MACOSX'), { recursive: true, force: true })
-
-  const root = findWpRoot(staging)
-  let hasCore = false
-  if (root) {
-    hasCore = existsSync(path.join(root, 'wp-includes'))
-    renameSync(root, p.public)
-  } else if (
-    looksLikeWpContent(staging) ||
-    (readdirSync(staging).length === 1 && looksLikeWpContent(path.join(staging, readdirSync(staging)[0])))
-  ) {
-    const content = looksLikeWpContent(staging) ? staging : path.join(staging, readdirSync(staging)[0])
-    mkdirSync(p.public, { recursive: true })
-    renameSync(content, path.join(p.public, 'wp-content'))
-  } else {
-    throw new Error('No wp-content folder found in the archive')
-  }
-  rmSync(staging, { recursive: true, force: true })
-
-  if (!hasCore) {
-    task.log('Archive has no WordPress core; downloading it…')
-    await wpCli(wp, ['core', 'download', '--skip-content', '--force'])
-  }
-  site.wpVersion = wpVersionOf(p.public)
-
-  const wpConfig = path.join(p.public, 'wp-config.php')
-  const head = await sqlHead(sqlPath)
-  const prefix = prefixFromConfig(wpConfig) ?? prefixFromSql(head) ?? 'wp_'
-  task.log(`Table prefix: ${prefix}`)
-
+/** Point an existing wp-config.php at the site's own MySQL server (or create one). */
+export async function configureWpConfig(site: Site, mysql: MysqlServer, task: Task, prefix = 'wp_'): Promise<void> {
+  const wpConfig = path.join(sitePaths(site.path).public, 'wp-config.php')
+  const wp = wpOf(site, task)
   if (existsSync(wpConfig)) {
     task.log('Pointing wp-config.php at the local database')
     for (const [k, v] of [
@@ -142,13 +113,6 @@ export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, t
       ['DB_HOST', mysql.host],
     ]) {
       await wpCli(wp, ['config', 'set', k, v, '--type=constant'])
-    }
-    for (const k of ['WP_HOME', 'WP_SITEURL']) {
-      // Only rewrite these if the site defines them; never add them.
-      const quiet = { sitePath: site.path, phpVersion: site.phpVersion }
-      if ((await wpCli(quiet, ['config', 'has', k, '--type=constant'], false)).code === 0) {
-        await wpCli(wp, ['config', 'set', k, newUrl, '--type=constant'])
-      }
     }
   } else {
     await wpCli(wp, [
@@ -163,19 +127,19 @@ export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, t
     ])
   }
   await wpCli(wp, ['config', 'set', 'WP_ENVIRONMENT_TYPE', 'local'])
+}
 
-  task.log(`Importing ${path.basename(sqlPath)} (${size(sqlPath)})…`)
-  let lastPct = -1
-  await mysql.importSql(site.db.name, sqlPath, (frac) => {
-    task.progress(frac)
-    const pct = Math.floor(frac * 10) * 10
-    if (pct !== lastPct) {
-      lastPct = pct
-      task.log(`  ${pct}%`)
-    }
-  })
-  task.progress(undefined)
+/** Only DB_HOST changes when a site's MySQL port moves. */
+export async function updateDbHost(site: Site, host: string): Promise<void> {
+  await wpCli(wpOf(site), ['config', 'set', 'DB_HOST', host, '--type=constant'])
+}
 
+/**
+ * Rewrite the site's stored URL (home, siteurl, content) to `newUrl` with WP-CLI's serialization-safe
+ * search-replace. The old URL is read from the database, in both its http and https forms.
+ */
+export async function rewriteSiteUrl(site: Site, mysql: MysqlServer, newUrl: string, task: Task): Promise<void> {
+  const prefix = tablePrefix(site.path) ?? 'wp_'
   const option = async (name: string) =>
     (
       await mysql.query(
@@ -185,10 +149,11 @@ export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, t
     ).stdout.trim()
   const oldHome = (await option('home')).replace(/\/+$/, '')
   const oldSiteurl = (await option('siteurl')).replace(/\/+$/, '')
-  if (!oldHome)
-    throw new Error(`No home URL found in ${prefix}options; is this a WordPress dump with prefix "${prefix}"?`)
+  if (!oldHome) {
+    throw new Error(`No home URL found in ${prefix}options; is this a WordPress database with prefix "${prefix}"?`)
+  }
+  const quiet = wpOf(site)
 
-  const safe = ['--skip-plugins', '--skip-themes']
   const from = new Set([oldHome])
   // Also catch the other scheme, which old content often still contains.
   from.add(
@@ -197,7 +162,7 @@ export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, t
   for (const old of from) {
     if (old === newUrl) continue
     task.log(`Replacing ${old} → ${newUrl}`)
-    const { stdout } = await wpCli({ sitePath: site.path, phpVersion: site.phpVersion }, [
+    const { stdout } = await wpCli(quiet, [
       'search-replace',
       old,
       newUrl,
@@ -205,22 +170,122 @@ export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, t
       '--skip-columns=guid',
       '--precise',
       '--format=count',
-      ...safe,
+      ...SAFE,
     ])
     task.log(`  ${stdout.trim() || 0} replacements`)
   }
   const newSiteurl = oldSiteurl.startsWith(oldHome) ? newUrl + oldSiteurl.slice(oldHome.length) : newUrl
-  await wpCli(wp, ['option', 'update', 'home', newUrl, ...safe])
-  await wpCli(wp, ['option', 'update', 'siteurl', newSiteurl, ...safe])
+  await wpCli(quiet, ['option', 'update', 'home', newUrl, ...SAFE])
+  await wpCli(quiet, ['option', 'update', 'siteurl', newSiteurl, ...SAFE])
+  for (const k of ['WP_HOME', 'WP_SITEURL']) {
+    // Only rewrite these if the site defines them; never add them.
+    if ((await wpCli(quiet, ['config', 'has', k, '--type=constant'], false)).code === 0) {
+      await wpCli(quiet, ['config', 'set', k, k === 'WP_HOME' ? newUrl : newSiteurl, '--type=constant'])
+    }
+  }
+  await wpCli(quiet, ['cache', 'flush', ...SAFE], false)
+}
 
-  const admin = (
-    await wpCli(
-      { sitePath: site.path, phpVersion: site.phpVersion },
-      ['user', 'list', '--role=administrator', '--field=user_login', '--orderby=ID', '--number=1', ...safe],
-      false,
-    )
-  ).stdout.trim()
-  site.admin = { user: admin.split('\n')[0] ?? '', password: null, email: '' }
-  task.log(admin ? `One-click login will use the "${site.admin.user}" administrator` : 'No administrator account found')
-  await wpCli(wp, ['cache', 'flush', ...safe], false)
+/** Login name for one-click admin: a specific user id if known (Local records one), else the first administrator. */
+export async function detectAdmin(site: Site, preferId?: number): Promise<string> {
+  const quiet = wpOf(site)
+  if (preferId) {
+    const res = await wpCli(quiet, ['user', 'get', String(preferId), '--field=user_login', ...SAFE], false)
+    if (res.code === 0 && res.stdout.trim()) return res.stdout.trim()
+  }
+  const res = await wpCli(
+    quiet,
+    ['user', 'list', '--role=administrator', '--field=user_login', '--orderby=ID', '--number=1', ...SAFE],
+    false,
+  )
+  return res.stdout.trim().split('\n')[0] ?? ''
+}
+
+/** Stream a dump into the site's database with progress. */
+export async function importDump(site: Site, mysql: MysqlServer, file: string, task: Task): Promise<void> {
+  task.log(`Importing ${path.basename(file)} (${size(file)})…`)
+  let lastPct = -1
+  await mysql.importSql(site.db.name, file, (frac) => {
+    task.progress(frac)
+    const pct = Math.floor(frac * 10) * 10
+    if (pct !== lastPct) {
+      lastPct = pct
+      task.log(`  ${pct}%`)
+    }
+  })
+  task.progress(undefined)
+}
+
+interface ImportArgs {
+  site: Site
+  zipPath: string
+  sqlPath?: string
+  newUrl: string
+  mysql: MysqlServer
+  task: Task
+}
+
+/**
+ * Import a site from a .zip of the WordPress files (a full install, just wp-content, or a WP Dock / Local
+ * export with the dump inside) plus an optional separate .sql/.sql.gz: unpack, point wp-config at the
+ * site's database, stream the dump in, then rewrite the old URL to the local one.
+ */
+export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, task }: ImportArgs): Promise<void> {
+  const p = sitePaths(site.path)
+  const wp = wpOf(site, task)
+  const staging = path.join(site.path, '.import')
+  const dumpDir = path.join(site.path, '.import-db')
+  rmSync(staging, { recursive: true, force: true })
+
+  try {
+    task.log(`Unpacking ${path.basename(zipPath)} (${size(zipPath)})…`)
+    await runOk('/usr/bin/ditto', ['-x', '-k', zipPath, staging])
+    rmSync(path.join(staging, '__MACOSX'), { recursive: true, force: true })
+
+    const root = findWpRoot(staging)
+    let dump = sqlPath || findSqlDump(staging, root)
+    if (!dump) throw new Error('No database dump found in the archive; choose a .sql or .sql.gz file as well')
+    if (!sqlPath) {
+      // Move a bundled dump out of the way first: it may sit inside the folder that becomes public/.
+      const moved = path.join(dumpDir, path.basename(dump).endsWith('.gz') ? 'database.sql.gz' : 'database.sql')
+      mkdirSync(dumpDir, { recursive: true })
+      renameSync(dump, moved)
+      dump = moved
+    }
+    let hasCore = false
+    if (root) {
+      hasCore = existsSync(path.join(root, 'wp-includes'))
+      renameSync(root, p.public)
+    } else {
+      const entries = readdirSync(staging)
+      const content = looksLikeWpContent(staging)
+        ? staging
+        : entries.length === 1 && looksLikeWpContent(path.join(staging, entries[0]))
+          ? path.join(staging, entries[0])
+          : null
+      if (!content) throw new Error('No wp-content folder found in the archive')
+      mkdirSync(p.public, { recursive: true })
+      renameSync(content, path.join(p.public, 'wp-content'))
+    }
+
+    if (!hasCore) {
+      task.log('Archive has no WordPress core; downloading it…')
+      await wpCli(wp, ['core', 'download', '--skip-content', '--force'])
+    }
+    site.wpVersion = wpVersionOf(p.public)
+
+    const prefix = tablePrefix(site.path) ?? prefixFromSql(await sqlHead(dump)) ?? 'wp_'
+    task.log(`Table prefix: ${prefix}`)
+    await configureWpConfig(site, mysql, task, prefix)
+    await importDump(site, mysql, dump, task)
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+    rmSync(dumpDir, { recursive: true, force: true })
+  }
+
+  await rewriteSiteUrl(site, mysql, newUrl, task)
+  site.admin = { user: await detectAdmin(site), password: null, email: '' }
+  task.log(
+    site.admin.user ? `One-click login will use the "${site.admin.user}" administrator` : 'No administrator account found',
+  )
 }

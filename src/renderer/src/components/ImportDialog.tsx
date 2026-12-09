@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AppState } from '../../../shared/types'
-import { Modal, slugPreview } from './NewSiteDialog'
+import { EnvFields, Modal, defaultEnv, errMsg, slugPreview, hostSuffix } from './common'
 
 interface Props {
   state: AppState
@@ -12,7 +12,7 @@ const base = (p: string) => p.split('/').pop()
 
 export function ImportDialog({ state, onClose, onCreated }: Props) {
   const [name, setName] = useState('')
-  const [php, setPhp] = useState(state.phpVersions[0] ?? '')
+  const [env, setEnv] = useState(defaultEnv(state))
   const [zipPath, setZip] = useState('')
   const [sqlPath, setSql] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -31,9 +31,9 @@ export function ImportDialog({ state, onClose, onCreated }: Props) {
     setSubmitting(true)
     setError(null)
     try {
-      onCreated(await window.wpdock.importSite({ name, phpVersion: php, zipPath, sqlPath }))
+      onCreated(await window.wpdock.importSite({ name, zipPath, sqlPath: sqlPath || undefined, ...env }))
     } catch (err) {
-      setError((err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setError(errMsg(err))
       setSubmitting(false)
     }
   }
@@ -46,43 +46,37 @@ export function ImportDialog({ state, onClose, onCreated }: Props) {
           void submit()
         }}
       >
-        <div className="field">
-          <span>Site files</span>
-          <button type="button" className="file-pick" onClick={() => pick('zip')}>
-            {zipPath ? base(zipPath) : 'Choose .zip…'}
-          </button>
-          <small>The whole WordPress folder, or just wp-content.</small>
-        </div>
-        <div className="field">
-          <span>Database dump</span>
-          <button type="button" className="file-pick" onClick={() => pick('sql')}>
-            {sqlPath ? base(sqlPath) : 'Choose .sql or .sql.gz…'}
-          </button>
-          <small>Streamed into MySQL, so multi-GB dumps are fine.</small>
-        </div>
         <div className="grid2">
-          <label className="field">
-            <span>Site name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Client site" />
-            <small>
-              {slugPreview(name)}.localhost:{state.settings.ports.http}
-            </small>
-          </label>
-          <label className="field">
-            <span>PHP</span>
-            <select value={php} onChange={(e) => setPhp(e.target.value)}>
-              {state.phpVersions.map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </label>
+          <div className="field">
+            <span>Site files</span>
+            <button type="button" className="file-pick" onClick={() => pick('zip')}>
+              {zipPath ? base(zipPath) : 'Choose .zip…'}
+            </button>
+            <small>A WordPress folder, just wp-content, or a WP Dock / Local export.</small>
+          </div>
+          <div className="field">
+            <span>Database dump</span>
+            <button type="button" className="file-pick" onClick={() => pick('sql')}>
+              {sqlPath ? base(sqlPath) : 'Choose .sql or .sql.gz…'}
+            </button>
+            <small>Optional when the .zip already contains one.</small>
+          </div>
         </div>
+        <label className="field">
+          <span>Site name</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Client site" />
+          <small>
+            {slugPreview(name)}
+              {hostSuffix(state)}
+          </small>
+        </label>
+        <EnvFields env={state.env} value={env} onChange={setEnv} />
         {error && <div className="banner error">{error}</div>}
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={!name.trim() || !zipPath || !sqlPath || submitting}>
+          <button className="btn primary" disabled={!name.trim() || !zipPath || submitting}>
             Import site
           </button>
         </div>

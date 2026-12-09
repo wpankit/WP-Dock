@@ -1,16 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { Settings, Site } from '../shared/types'
+import type { Folder, Settings, Site } from '../shared/types'
+import { STANDARD_WEB_PORTS } from '../shared/ports'
 import { dataPath, defaultSitesRoot } from './paths'
 
 export const DEFAULT_PORTS: Settings['ports'] = {
-  http: 8880,
-  https: 8443,
+  ...STANDARD_WEB_PORTS,
   caddyAdmin: 2099,
-  mysql: 13306,
   mailpitSmtp: 11025,
   mailpitUi: 18025,
-  fpmBase: 19100,
+  // Per-site PHP-FPM, MySQL and nginx/Apache ports count up from here (Local uses 10000+).
+  siteBase: 19100,
 }
 
 function readJson<T>(file: string, fallback: T): T {
@@ -34,10 +34,17 @@ export function loadSettings(): Settings {
   const saved = readJson<Partial<Settings>>(file, {})
   const settings: Settings = {
     sitesRoot: saved.sitesRoot || defaultSitesRoot(),
-    ports: { ...DEFAULT_PORTS, ...(saved.ports ?? {}) },
+    ports: Object.fromEntries(
+      Object.entries(DEFAULT_PORTS).map(([k, v]) => [k, Number((saved.ports as unknown as Record<string, number> | undefined)?.[k]) || v]),
+    ) as Settings['ports'],
+    aiAccess: saved.aiAccess !== false,
   }
   if (!existsSync(file)) writeJson(file, settings)
   return settings
+}
+
+export function saveSettings(settings: Settings): void {
+  writeJson(dataPath('settings.json'), settings)
 }
 
 export function loadSites(): Site[] {
@@ -46,4 +53,17 @@ export function loadSites(): Site[] {
 
 export function saveSites(sites: Site[]): void {
   writeJson(dataPath('sites.json'), sites)
+}
+
+export function loadFolders(): Folder[] {
+  const saved = readJson<Folder[]>(dataPath('folders.json'), [])
+  return Array.isArray(saved)
+    ? saved
+        .filter((f) => f && typeof f.id === 'string' && typeof f.name === 'string')
+        .map((f) => ({ id: f.id, name: f.name, collapsed: !!f.collapsed }))
+    : []
+}
+
+export function saveFolders(folders: Folder[]): void {
+  writeJson(dataPath('folders.json'), folders)
 }

@@ -1,9 +1,10 @@
 import { app } from 'electron'
-import { existsSync, readdirSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-/** Where the server binaries live: ./vendor in development, Contents/Resources/vendor when packaged. */
+/** Where the bundled binaries live: ./vendor in development, Contents/Resources/vendor when packaged. */
 export function vendorDir(): string {
   return app.isPackaged ? path.join(process.resourcesPath, 'vendor') : path.join(app.getAppPath(), 'vendor')
 }
@@ -17,40 +18,26 @@ export const dataPath = (...parts: string[]): string => path.join(dataDir(), ...
 
 export const defaultSitesRoot = (): string => path.join(os.homedir(), 'WP Dock Sites')
 
+/** Short stable hash, for names that must stay short (unix socket paths are limited to 104 bytes). */
+export const shortHash = (s: string): string => createHash('sha1').update(s).digest('hex').slice(0, 10)
+
+/** Versionless tools. PHP and MySQL are versioned and resolved through catalog.ts. */
 export const bin = {
-  php: (version: string) => path.join(vendorDir(), 'php', version, 'php'),
-  phpFpm: (version: string) => path.join(vendorDir(), 'php', version, 'php-fpm'),
-  mysqlBase: () => path.join(vendorDir(), 'mysql'),
-  mysqld: () => path.join(vendorDir(), 'mysql', 'bin', 'mysqld'),
-  mysql: () => path.join(vendorDir(), 'mysql', 'bin', 'mysql'),
-  mysqlBinDir: () => path.join(vendorDir(), 'mysql', 'bin'),
   caddy: () => path.join(vendorDir(), 'caddy', 'caddy'),
   mailpit: () => path.join(vendorDir(), 'mailpit', 'mailpit'),
   wpCli: () => path.join(vendorDir(), 'wp-cli', 'wp-cli.phar'),
   adminer: () => path.join(vendorDir(), 'adminer', 'adminer.php'),
+  nginxDir: () => path.join(vendorDir(), 'nginx'),
+  nginx: () => path.join(vendorDir(), 'nginx', 'nginx'),
+  apacheDir: () => path.join(vendorDir(), 'apache'),
+  httpd: () => path.join(vendorDir(), 'apache', 'bin', 'httpd'),
+  xdebug: (phpMinor: string) => path.join(vendorDir(), 'xdebug', phpMinor, 'xdebug.so'),
 }
 
-/** PHP versions present in vendor/php/<major.minor>, newest first. */
-export function installedPhpVersions(): string[] {
-  const dir = path.join(vendorDir(), 'php')
-  if (!existsSync(dir)) return []
-  return readdirSync(dir)
-    .filter((v) => /^\d+\.\d+$/.test(v) && existsSync(path.join(dir, v, 'php-fpm')))
-    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
-}
+export const hasNginx = () => existsSync(bin.nginx())
+export const hasApache = () => existsSync(bin.httpd())
 
-/** Binaries the app can't run without; shown in the UI with a pointer to `npm run fetch-binaries`. */
-export function missingBinaries(): string[] {
-  const missing: string[] = []
-  if (installedPhpVersions().length === 0) missing.push('php')
-  if (!existsSync(bin.mysqld())) missing.push('mysql')
-  if (!existsSync(bin.caddy())) missing.push('caddy')
-  if (!existsSync(bin.mailpit())) missing.push('mailpit')
-  if (!existsSync(bin.wpCli())) missing.push('wp-cli')
-  return missing
-}
-
-/** Site layout helpers. */
+/** Site folder layout. `public/` is the WordPress root; everything else stays out of the web root. */
 export const sitePaths = (sitePath: string) => ({
   root: sitePath,
   public: path.join(sitePath, 'public'),
@@ -58,5 +45,19 @@ export const sitePaths = (sitePath: string) => ({
   logs: path.join(sitePath, 'logs'),
   phpIni: path.join(sitePath, 'conf', 'php.ini'),
   fpmConf: path.join(sitePath, 'conf', 'php-fpm.conf'),
+  prepend: path.join(sitePath, 'conf', 'wpdock-prepend.php'),
   loginToken: path.join(sitePath, 'conf', '.login-token'),
 })
+
+/** Per-site MySQL data lives outside the site folder (like Local), so copying a site folder never copies a live database. */
+export const mysqlPaths = (siteId: string) => {
+  const root = dataPath('mysql', siteId)
+  return {
+    root,
+    data: path.join(root, 'data'),
+    versionFile: path.join(root, 'VERSION'),
+    clientCnf: path.join(root, 'client.cnf'),
+    tmp: path.join(root, 'tmp'),
+    socket: dataPath('run', `my-${shortHash(siteId)}.sock`),
+  }
+}

@@ -15,6 +15,12 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "fetch-binaries": "node scripts/fetch-binaries.mjs",
+    "build-webservers": "bash scripts/build-webservers.sh",
+    "build-xdebug": "bash scripts/build-xdebug.sh",
+    "vendor": "npm run fetch-binaries && npm run build-webservers && npm run build-xdebug",
+    "icon": "electron scripts/make-icon.mjs",
+    "dist": "npm run typecheck && npm run build && npm run icon && electron-builder --mac --arm64",
+    "dist:unsigned": "npm run typecheck && npm run build && npm run icon && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --arm64 -c.mac.identity=- -c.mac.entitlements=build/entitlements.mac.adhoc.plist",
     "format": "prettier --write src scripts electron.vite.config.ts"
   },
   "devDependencies": {
@@ -23,13 +29,12 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "prettier": "^3.10.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
-  },
-  "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
   }
 }

@@ -4,14 +4,18 @@ import { Sidebar } from './components/Sidebar'
 import { SiteDetail } from './components/SiteDetail'
 import { NewSiteDialog } from './components/NewSiteDialog'
 import { ImportDialog } from './components/ImportDialog'
+import { LocalDialog } from './components/LocalDialog'
+import { CloneDialog } from './components/CloneDialog'
+import { SettingsDialog } from './components/SettingsDialog'
 import { Logo } from './components/Logo'
+import { errMsg } from './components/common'
 
 export type Run = (label: string, fn: () => Promise<unknown>) => Promise<void>
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<'new' | 'import' | null>(null)
+  const [dialog, setDialog] = useState<'new' | 'import' | 'local' | 'clone' | 'settings' | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
   useEffect(() => {
@@ -35,8 +39,7 @@ export function App() {
     try {
       await fn()
     } catch (err) {
-      const msg = (err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-      setToast(`${label}: ${msg}`)
+      setToast(`${label}: ${errMsg(err)}`)
     }
   }, [])
 
@@ -60,7 +63,11 @@ export function App() {
           Missing: <strong>{state.missingBinaries.join(', ')}</strong>. From the project folder, run:
         </p>
         <pre>npm run fetch-binaries</pre>
-        <p className="muted">They download into {state.vendorDir}. Then restart WP Dock.</p>
+        <p className="muted">
+          {state.packaged
+            ? 'This copy of WP Dock is incomplete; download it again.'
+            : 'They download into ./vendor. Then restart WP Dock.'}
+        </p>
       </div>
     )
   }
@@ -75,17 +82,19 @@ export function App() {
         onSelect={setSelected}
         onNew={() => setDialog('new')}
         onImport={() => setDialog('import')}
+        onLocal={() => setDialog('local')}
+        onSettings={() => setDialog('settings')}
         run={run}
       />
       <main className="main">
         <div className="drag" />
         {site ? (
-          <SiteDetail key={site.id} site={site} state={state} run={run} />
+          <SiteDetail key={site.id} site={site} state={state} run={run} onClone={() => setDialog('clone')} />
         ) : (
           <div className="empty">
             <Logo size={64} />
             <h1>No sites yet</h1>
-            <p>Create a fresh WordPress site, or import one from a .zip and a .sql dump.</p>
+            <p>Create a fresh WordPress site, import one from a .zip, or bring your sites over from Local.</p>
             <div className="row">
               <button className="btn primary" onClick={() => setDialog('new')}>
                 New site
@@ -93,12 +102,20 @@ export function App() {
               <button className="btn" onClick={() => setDialog('import')}>
                 Import site
               </button>
+              <button className="btn" onClick={() => setDialog('local')}>
+                Migrate from Local
+              </button>
             </div>
           </div>
         )}
       </main>
       {dialog === 'new' && <NewSiteDialog state={state} onClose={() => setDialog(null)} onCreated={onCreated} />}
       {dialog === 'import' && <ImportDialog state={state} onClose={() => setDialog(null)} onCreated={onCreated} />}
+      {dialog === 'settings' && <SettingsDialog state={state} onClose={() => setDialog(null)} />}
+      {dialog === 'local' && <LocalDialog onClose={() => setDialog(null)} onCreated={onCreated} />}
+      {dialog === 'clone' && site && (
+        <CloneDialog site={site} state={state} onClose={() => setDialog(null)} onCreated={onCreated} />
+      )}
       {toast && (
         <div className="toast" role="alert" onClick={() => setToast(null)}>
           {toast}

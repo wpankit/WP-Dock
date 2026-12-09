@@ -7,7 +7,7 @@
 //
 // Layout produced:
 //   vendor/php/<major.minor>/{php,php-fpm}
-//   vendor/mysql/{bin,lib,share}
+//   vendor/mysql/<major.minor>/{bin,lib,share}
 //   vendor/caddy/caddy
 //   vendor/mailpit/mailpit
 //   vendor/wp-cli/wp-cli.phar
@@ -119,8 +119,8 @@ function upToDate(key, version, files) {
 
 const components = {
   async php() {
-    for (const version of spec.php.versions) {
-      const minor = version.split('.').slice(0, 2).join('.')
+    for (const minor of spec.php.bundled) {
+      const version = spec.php.versions[minor]
       const dir = path.join(vendor, 'php', minor)
       const key = `php-${minor}`
       if (upToDate(key, version, [path.join(dir, 'php'), path.join(dir, 'php-fpm')])) {
@@ -143,31 +143,32 @@ const components = {
   },
 
   async mysql() {
-    const { version } = spec.mysql
-    const dir = path.join(vendor, 'mysql')
-    if (upToDate('mysql', version, [path.join(dir, 'bin', 'mysqld'), path.join(dir, 'bin', 'mysql')])) {
-      console.log(`  mysql ${version}: up to date`)
-      return
+    for (const minor of spec.mysql.bundled) {
+      const { version, urls } = spec.mysql.versions[minor]
+      const dir = path.join(vendor, 'mysql', minor)
+      const key = `mysql-${minor}`
+      if (upToDate(key, version, [path.join(dir, 'bin', 'mysqld'), path.join(dir, 'bin', 'mysql')])) {
+        console.log(`  mysql ${version}: up to date`)
+        continue
+      }
+      console.log(`  mysql ${version} (Oracle macOS arm64 tarball, ~165 MB)`)
+      const tmp = await freshTmp(key)
+      const archive = path.join(tmp, 'mysql.tar.gz')
+      await downloadFirst(
+        urls.map((u) => fill(u, { version })),
+        archive,
+      )
+      const out = path.join(tmp, 'out')
+      await untar(archive, out)
+      const [top] = (await readdir(out)).filter((n) => n.startsWith('mysql-'))
+      if (!top) throw new Error('Unexpected MySQL archive layout')
+      const base = path.join(out, top)
+      // Drop what a local dev server never needs (debug builds, headers, docs, test suite, MeCab dictionaries).
+      for (const p of spec.mysql.prune) await rm(path.join(base, p), { recursive: true, force: true })
+      await install(base, dir)
+      await rm(tmp, { recursive: true, force: true })
+      manifest[key] = version
     }
-    console.log(`  mysql ${version} (Oracle macOS arm64 tarball, ~160 MB)`)
-    const tmp = await freshTmp('mysql')
-    const archive = path.join(tmp, 'mysql.tar.gz')
-    await downloadFirst(
-      spec.mysql.urls.map((u) => fill(u, { version })),
-      archive,
-    )
-    const out = path.join(tmp, 'out')
-    await untar(archive, out)
-    const [top] = (await readdir(out)).filter((n) => n.startsWith('mysql-'))
-    if (!top) throw new Error('Unexpected MySQL archive layout')
-    const base = path.join(out, top)
-    // Drop what a local dev server never needs (debug builds, headers, docs, test suite).
-    for (const p of ['bin/mysqld-debug', 'lib/plugin/debug', 'include', 'docs', 'man', 'mysql-test']) {
-      await rm(path.join(base, p), { recursive: true, force: true })
-    }
-    await install(base, dir)
-    await rm(tmp, { recursive: true, force: true })
-    manifest.mysql = version
   },
 
   async caddy() {

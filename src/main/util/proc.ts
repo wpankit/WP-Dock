@@ -136,13 +136,17 @@ export class ManagedProcess {
     mkdirSync(this.runDir, { recursive: true })
     const log = createWriteStream(this.logFile, { flags: 'a' })
     log.write(`\n--- ${new Date().toISOString()} starting ${path.basename(cmd)} ${args.join(' ')}\n`)
-    const child = spawn(cmd, args, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] })
+    // detached: the child leads its own process group, so stopping it can also reach the workers it
+    // forks (nginx, httpd and php-fpm keep serving on the port if only their master is killed).
+    const child = spawn(cmd, args, { ...opts, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     child.stdout?.pipe(log, { end: false })
     child.stderr?.pipe(log, { end: false })
     this.child = child
     const pidFile = this.pidFile()
     if (child.pid) writeFileSync(pidFile, JSON.stringify({ pid: child.pid, cmd }))
     child.on('exit', (code) => {
+      // However the leader went (stopped, crashed, killed from outside), take its workers with it.
+      if (child.pid) killGroup(child.pid, 'SIGKILL')
       log.write(`--- exited with ${code ?? child.signalCode}\n`)
       log.end()
       if (this.child === child) this.child = null
@@ -153,6 +157,11 @@ export class ManagedProcess {
     return child
   }
 
+  /**
+   * Ask the leader to shut down (SIGTERM: a graceful stop for mysqld, Caddy and Mailpit, a fast one for
+   * nginx, httpd and php-fpm, whose masters then stop their own workers). If it has not exited by the
+   * timeout the whole group is killed. Either way the 'exit' handler sweeps up any worker left behind.
+   */
   async stop(timeoutMs = 10000): Promise<void> {
     const child = this.child
     if (!child || !this.running) return
@@ -160,6 +169,7 @@ export class ManagedProcess {
     child.kill('SIGTERM')
     const timer = sleep(timeoutMs).then(() => 'timeout')
     if ((await Promise.race([exited.then(() => 'ok'), timer])) === 'timeout') {
+      if (child.pid) killGroup(child.pid, 'SIGKILL')
       child.kill('SIGKILL')
       await exited
     }
@@ -170,10 +180,42 @@ export class ManagedProcess {
   }
 }
 
+/** Signal every process in the group led by `pgid`. Quietly does nothing when the group is gone. */
+export function killGroup(pgid: number, signal: NodeJS.Signals): boolean {
+  try {
+    process.kill(-pgid, signal)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** pid → command line of every process in a process group. */
+async function groupMembers(pgid: number): Promise<Array<{ pid: number; command: string }>> {
+  const { stdout } = await execFileP('ps', ['-A', '-o', 'pid=,pgid=,command=']).catch(() => ({ stdout: '' }))
+  const out: Array<{ pid: number; command: string }> = []
+  for (const line of stdout.split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)
+    if (m && Number(m[2]) === pgid) out.push({ pid: Number(m[1]), command: m[3] })
+  }
+  return out
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
- * Kill processes left behind by a previous WP Dock run that crashed. Only touches pids whose command
- * line still points into one of our own folders (vendor, data or sites; php-fpm rewrites its title to
- * show its config path), so other apps such as Local or Homebrew services are never affected.
+ * Kill processes left behind by a previous WP Dock run that crashed. Each pid file names a process that
+ * was started as a group leader, so the whole group goes (workers included, even when the master
+ * itself already died). A group is only touched when one of its processes still has one of our own
+ * folders (vendor, data or sites) on its command line, so other apps such as Local or Homebrew
+ * services are never affected; a recycled pid fails that test.
  */
 export async function reapOrphans(runDir: string, markers: string[]): Promise<void> {
   if (!existsSync(runDir)) return
@@ -181,16 +223,17 @@ export async function reapOrphans(runDir: string, markers: string[]): Promise<vo
     const file = path.join(runDir, f)
     try {
       const { pid } = JSON.parse(readFileSync(file, 'utf8')) as { pid: number }
-      const { stdout } = await execFileP('ps', ['-o', 'command=', '-p', String(pid)]).catch(() => ({ stdout: '' }))
-      if (stdout.trim() && markers.some((m) => stdout.includes(m))) {
-        process.kill(pid, 'SIGTERM')
-        for (let i = 0; i < 100; i++) {
-          await sleep(200)
-          try {
-            process.kill(pid, 0)
-          } catch {
-            break
-          }
+      const members = await groupMembers(pid)
+      if (members.some((p) => markers.some((m) => p.command.includes(m)))) {
+        killGroup(pid, 'SIGTERM')
+        for (let i = 0; i < 50 && members.some((p) => alive(p.pid)); i++) await sleep(200)
+        killGroup(pid, 'SIGKILL')
+      } else if (members.length === 0) {
+        // Started before WP Dock used process groups: the pid alone, with the same marker check.
+        const { stdout } = await execFileP('ps', ['-o', 'command=', '-p', String(pid)]).catch(() => ({ stdout: '' }))
+        if (stdout.trim() && markers.some((m) => stdout.includes(m))) {
+          process.kill(pid, 'SIGTERM')
+          for (let i = 0; i < 50 && alive(pid); i++) await sleep(200)
         }
       }
     } catch {
@@ -198,4 +241,7 @@ export async function reapOrphans(runDir: string, markers: string[]): Promise<vo
     }
     rmSync(file, { force: true })
   }
+  // nginx and httpd write their own pid files (*.nginx-pid, *.httpd-pid); a master that was killed
+  // outright leaves its file behind. Nothing of ours is running at this point, so they can all go.
+  for (const f of readdirSync(runDir).filter((n) => /\.(nginx|httpd)-pid$/.test(n))) rmSync(path.join(runDir, f), { force: true })
 }

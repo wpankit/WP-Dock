@@ -1,32 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import type { AppState } from '../../../shared/types'
-
-export function slugPreview(name: string): string {
-  return (
-    name
-      .toLowerCase()
-      .normalize('NFKD')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 40) || 'site'
-  )
-}
-
-export function Modal({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-  return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
-        <h2>{title}</h2>
-        {children}
-      </div>
-    </div>
-  )
-}
+import { EnvFields, Modal, defaultEnv, errMsg, slugPreview, hostSuffix } from './common'
 
 interface Props {
   state: AppState
@@ -36,7 +10,7 @@ interface Props {
 
 export function NewSiteDialog({ state, onClose, onCreated }: Props) {
   const [name, setName] = useState('')
-  const [php, setPhp] = useState(state.phpVersions[0] ?? '')
+  const [env, setEnv] = useState(defaultEnv(state))
   const [wp, setWp] = useState('latest')
   const [versions, setVersions] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -50,9 +24,9 @@ export function NewSiteDialog({ state, onClose, onCreated }: Props) {
     setSubmitting(true)
     setError(null)
     try {
-      onCreated(await window.wpdock.createSite({ name, phpVersion: php, wpVersion: wp }))
+      onCreated(await window.wpdock.createSite({ name, wpVersion: wp, ...env }))
     } catch (err) {
-      setError((err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setError(errMsg(err))
       setSubmitting(false)
     }
   }
@@ -65,21 +39,14 @@ export function NewSiteDialog({ state, onClose, onCreated }: Props) {
           void submit()
         }}
       >
-        <label className="field">
-          <span>Site name</span>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Acme Corp" />
-          <small>
-            {slugPreview(name)}.localhost:{state.settings.ports.http}
-          </small>
-        </label>
         <div className="grid2">
           <label className="field">
-            <span>PHP</span>
-            <select value={php} onChange={(e) => setPhp(e.target.value)}>
-              {state.phpVersions.map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
+            <span>Site name</span>
+            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Acme Corp" />
+            <small>
+              {slugPreview(name)}
+              {hostSuffix(state)}
+            </small>
           </label>
           <label className="field">
             <span>WordPress</span>
@@ -91,12 +58,13 @@ export function NewSiteDialog({ state, onClose, onCreated }: Props) {
             </select>
           </label>
         </div>
+        <EnvFields env={state.env} value={env} onChange={setEnv} />
         {error && <div className="banner error">{error}</div>}
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={!name.trim() || !php || submitting}>
+          <button className="btn primary" disabled={!name.trim() || submitting}>
             Create site
           </button>
         </div>

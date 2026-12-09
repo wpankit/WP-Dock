@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Site } from '../shared/types'
+import { phpBin } from './catalog'
 import { bin, dataPath, sitePaths } from './paths'
 import { run } from './util/proc'
 
@@ -17,13 +18,13 @@ function writeExec(file: string, body: string) {
  * first on PATH. A per-site ZDOTDIR loads the user's own zsh config first and then prepends our
  * bin folder, so Homebrew's php (or Local's) can't shadow the site's PHP.
  */
-export async function openSiteShell(site: Site, mysqlClientCnf: string): Promise<void> {
+export async function openSiteShell(site: Site, mysqlBinDir: string, mysqlClientCnf: string): Promise<void> {
   const p = sitePaths(site.path)
   const dir = dataPath('shells', site.id)
   const binDir = path.join(dir, 'bin')
   mkdirSync(binDir, { recursive: true })
 
-  const php = bin.php(site.phpVersion)
+  const php = phpBin(site.php)
   writeExec(path.join(binDir, 'php'), `#!/bin/sh\nexec ${sq(php)} -c ${sq(p.phpIni)} "$@"\n`)
   writeExec(
     path.join(binDir, 'wp'),
@@ -31,7 +32,7 @@ export async function openSiteShell(site: Site, mysqlClientCnf: string): Promise
   )
   // Use our credentials unless the caller manages its own (WP-CLI's `wp db` passes --no-defaults).
   for (const tool of ['mysql', 'mysqldump']) {
-    const real = path.join(bin.mysqlBinDir(), tool)
+    const real = path.join(mysqlBinDir, tool)
     writeExec(
       path.join(binDir, tool),
       `#!/bin/sh\ncase "$1" in --no-defaults|--defaults-file=*|--defaults-extra-file=*) exec ${sq(real)} "$@";; esac\n` +
@@ -46,10 +47,10 @@ export async function openSiteShell(site: Site, mysqlClientCnf: string): Promise
     [
       'ZDOTDIR="$HOME"',
       '[ -f "$HOME/.zshrc" ] && source "$HOME/.zshrc"',
-      `export PATH=${sq(binDir)}:${sq(bin.mysqlBinDir())}:"$PATH"`,
+      `export PATH=${sq(binDir)}:${sq(mysqlBinDir)}:"$PATH"`,
       `export WP_CLI_CACHE_DIR=${sq(dataPath('cache', 'wp-cli'))}`,
       `cd ${sq(p.public)}`,
-      `print -P "%F{cyan}WP Dock%f shell for %B${site.name.replace(/[%"`$\\]/g, '')}%b  (PHP ${site.phpVersion}, WP-CLI, mysql)"`,
+      `print -P "%F{cyan}WP Dock%f shell for %B${site.name.replace(/[%"`$\\]/g, '')}%b  (PHP ${site.php}, MySQL ${site.mysql}, WP-CLI)"`,
       '',
     ].join('\n'),
   )

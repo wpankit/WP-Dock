@@ -1,14 +1,41 @@
 import http from 'node:http'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { promisify } from 'node:util'
 import { bin, dataPath } from '../paths'
-import { ManagedProcess, isPortFree, sleep, waitForPort } from '../util/proc'
+import { ManagedProcess, canConnect, findFreePort, isPortFree, sleep, waitForPort } from '../util/proc'
 
-export interface CaddySite {
-  id: string
-  domain: string
-  root: string
-  fpmPort: number
+const execFileP = promisify(execFile)
+
+/** Names of the processes listening on a TCP port, as far as lsof can see them. */
+async function listeners(port: number): Promise<string[]> {
+  const { stdout } = await execFileP('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fc']).catch(() => ({
+    stdout: '',
+  }))
+  return [...new Set(stdout.split('\n').filter((l) => l.startsWith('c')).map((l) => l.slice(1)))]
 }
+
+/** True when something already answers on this port on the loopback interface (IPv4 or IPv6). */
+async function portAnswers(port: number): Promise<boolean> {
+  return (await canConnect(port, '127.0.0.1')) || (await canConnect(port, '::1'))
+}
+
+/**
+ * Who holds a TCP port on this Mac: null when it's free, otherwise the app names lsof can see (or
+ * "another app"). Below 1024 it only asks whether anything answers: a test bind on 127.0.0.1 is
+ * refused there even when the port is free.
+ */
+export async function portHolder(port: number): Promise<string | null> {
+  const busy = (await portAnswers(port)) || (port >= 1024 && !(await isPortFree(port)))
+  if (!busy) return null
+  return (await listeners(port)).join(', ') || 'another app'
+}
+
+/** A site served by Caddy itself (PHP over FastCGI), or by its own nginx/Apache that Caddy proxies to. */
+export type CaddySite = { id: string; domain: string; https?: boolean } & (
+  | { root: string; fpmPort: number }
+  | { upstreamPort: number }
+)
 
 const SERVERS = ['wpdock_http', 'wpdock_https'] as const
 
@@ -21,7 +48,7 @@ export class CaddyService {
   private proc: ManagedProcess
 
   constructor(
-    private readonly ports: { http: number; https: number; admin: number },
+    private ports: { http: number; https: number; admin: number },
     runDir: string,
   ) {
     this.proc = new ManagedProcess('caddy', runDir, dataPath('logs', 'caddy.log'))
@@ -31,12 +58,30 @@ export class CaddyService {
     return this.proc.running
   }
 
+  /** The admin API's port: the one in settings, or the next free one if another app had it. */
+  get adminPort() {
+    return this.ports.admin
+  }
+
   onExit(fn: (code: number | null) => void) {
     this.proc.onExit(fn)
   }
 
+  /** Change the web ports; takes effect on the next start. */
+  setPorts(ports: { http: number; https: number }) {
+    if (this.running) throw new Error('Stop the router before changing its ports')
+    this.ports = { ...this.ports, ...ports }
+  }
+
   private skeleton() {
-    const listen = (port: number) => [`127.0.0.1:${port}`, `[::1]:${port}`]
+    // macOS lets an ordinary app open ports below 1024 only on all interfaces, not on 127.0.0.1
+    // alone. On those ports the first route below turns away anything that isn't from this Mac.
+    const listen = (port: number) => (port < 1024 ? [`:${port}`] : [`127.0.0.1:${port}`, `[::1]:${port}`])
+    const thisMacOnly = {
+      match: [{ not: [{ remote_ip: { ranges: ['127.0.0.0/8', '::1/128'] } }] }],
+      handle: [{ handler: 'static_response', status_code: 403, body: 'WP Dock only serves this Mac.', close: true }],
+      terminal: true,
+    }
     const notRunning = {
       handle: [
         {
@@ -60,12 +105,12 @@ export class CaddyService {
           servers: {
             wpdock_http: {
               listen: listen(this.ports.http),
-              routes: [notRunning],
+              routes: [thisMacOnly, notRunning],
               automatic_https: { disable: true },
             },
             wpdock_https: {
               listen: listen(this.ports.https),
-              routes: [notRunning],
+              routes: [thisMacOnly, notRunning],
               automatic_https: { disable_redirects: true },
               tls_connection_policies: [{}],
             },
@@ -80,8 +125,20 @@ export class CaddyService {
 
   async start(): Promise<void> {
     if (this.running) return
-    for (const [label, port] of Object.entries(this.ports)) {
-      if (!(await isPortFree(port))) throw new Error(`Port ${port} (${label}) is already in use`)
+    for (const port of [this.ports.http, this.ports.https]) {
+      // WP Dock never shares a web port with another app.
+      const who = await portHolder(port)
+      if (who) {
+        throw new Error(
+          `Port ${port} is already used by ${who}. ` +
+            (port < 1024 ? "If that's Local, quit Local and press Retry, or " : 'Free it and press Retry, or ') +
+            'choose other ports for WP Dock.',
+        )
+      }
+    }
+    // Nobody types the admin port, so if another app has it, quietly take the next free one.
+    if (!(await isPortFree(this.ports.admin))) {
+      this.ports.admin = await findFreePort(this.ports.admin + 1, new Set([this.ports.http, this.ports.https]))
     }
     mkdirSync(dataPath('caddy'), { recursive: true })
     const configFile = dataPath('caddy', 'skeleton.json')
@@ -141,8 +198,48 @@ export class CaddyService {
     return `site-${siteId}-${server}`
   }
 
-  /** Route for one WordPress site: Caddy's php_fastcgi directive, expanded to JSON. */
+  /** The local CA's root certificate (created on first start); trusting it makes https:// green. */
+  static rootCertPath(): string {
+    return dataPath('caddy', 'data', 'caddy', 'pki', 'authorities', 'local', 'root.crt')
+  }
+
+  static hasRootCert(): boolean {
+    return existsSync(CaddyService.rootCertPath())
+  }
+
   private route(site: CaddySite, server: string) {
+    if (site.https && server === 'wpdock_http') {
+      // HTTPS sites: send plain-HTTP visitors to the https:// port.
+      const port = this.ports.https === 443 ? '' : `:${this.ports.https}`
+      return {
+        '@id': this.routeId(site.id, server),
+        match: [{ host: [site.domain] }],
+        terminal: true,
+        handle: [
+          {
+            handler: 'static_response',
+            status_code: 308,
+            headers: { Location: [`https://{http.request.host}${port}{http.request.uri}`] },
+          },
+        ],
+      }
+    }
+    if ('upstreamPort' in site) {
+      return {
+        '@id': this.routeId(site.id, server),
+        match: [{ host: [site.domain] }],
+        terminal: true,
+        handle: [
+          {
+            handler: 'reverse_proxy',
+            upstreams: [{ dial: `127.0.0.1:${site.upstreamPort}` }],
+            // Stream responses (server-sent events, long imports) instead of buffering them.
+            flush_interval: -1,
+          },
+        ],
+      }
+    }
+    // Caddy's php_fastcgi directive, expanded to JSON.
     return {
       '@id': this.routeId(site.id, server),
       match: [{ host: [site.domain] }],
@@ -198,8 +295,8 @@ export class CaddyService {
   async addSite(site: CaddySite): Promise<void> {
     await this.removeSite(site.id)
     for (const server of SERVERS) {
-      // PUT on an array index inserts, keeping the "not running" catch-all last.
-      await this.api('PUT', `/config/apps/http/servers/${server}/routes/0`, this.route(site, server))
+      // PUT on an array index inserts: after the this-Mac-only guard, before the "not running" catch-all.
+      await this.api('PUT', `/config/apps/http/servers/${server}/routes/1`, this.route(site, server))
     }
   }
 

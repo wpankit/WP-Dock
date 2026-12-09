@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
-import type { AppState, PhpLimits, Site } from '../../../shared/types'
+import { useCallback, useEffect, useState } from 'react'
+import type { AppState, Backup, LogKind, PhpLimits, Site, SiteChanges, WebServer } from '../../../shared/types'
 import type { Run } from '../App'
+import { Copyable, LogView, TaskCard, Toggle, errMsg, formatBytes, siteUrl } from './common'
+import { DomainDialog } from './DomainDialog'
 
 interface Props {
   site: Site
   state: AppState
   run: Run
+  onClone(): void
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -14,69 +17,370 @@ const STATUS_LABEL: Record<string, string> = {
   starting: 'Starting',
   running: 'Running',
   stopping: 'Stopping',
+  busy: 'Working',
   error: 'Error',
 }
 
-function CopyIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
-      <rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <path
-        d="M11 3.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-      />
-    </svg>
-  )
-}
+const WEB_LABEL: Record<WebServer, string> = { nginx: 'nginx', apache: 'Apache', caddy: 'Caddy' }
 
-function Copyable({ value, display, secret = false }: { value: string; display?: string; secret?: boolean }) {
-  const [shown, setShown] = useState(!secret)
-  const [copied, setCopied] = useState(false)
+type Tab = 'overview' | 'database' | 'logs' | 'backups'
+
+export function SiteDetail({ site, state, run, onClone }: Props) {
+  const [tab, setTab] = useState<Tab>('overview')
+  const rt = state.runtime[site.id] ?? { status: 'stopped' }
+  const busy = ['provisioning', 'starting', 'stopping', 'busy'].includes(rt.status)
+  const running = rt.status === 'running'
+  const ready = rt.status !== 'provisioning'
+  const url = siteUrl(state, site.domain, site.https)
+  const task = [...state.tasks].reverse().find((t) => t.siteId === site.id)
+  const api = window.wpdock
+
   return (
-    <span className="copyable">
-      <code title={shown ? value : undefined}>{shown ? (display ?? value) : '•'.repeat(10)}</code>
-      {secret && (
-        <button className="mini" onClick={() => setShown(!shown)}>
-          {shown ? 'Hide' : 'Show'}
+    <div className="detail">
+      <header className="detail-head">
+        <div className="title-block">
+          <h1>{site.name}</h1>
+          <a
+            className="url"
+            href={url}
+            onClick={(e) => (e.preventDefault(), run('Open site', () => api.openSite(site.id)))}
+          >
+            {url}
+          </a>
+          <div className="env-chips">
+            <span>{WEB_LABEL[site.webServer]}</span>
+            <span>PHP {site.php}</span>
+            <span>MySQL {site.mysql}</span>
+            {site.https && <span>HTTPS</span>}
+            {site.xdebug && <span>Xdebug</span>}
+            {site.wpVersion && <span>WordPress {site.wpVersion}</span>}
+          </div>
+        </div>
+        <div className="head-right">
+          <span className={`pill ${rt.status}`}>
+            <span className={`dot ${rt.status}`} />
+            {STATUS_LABEL[rt.status]}
+          </span>
+          {running ? (
+            <button className="btn" disabled={busy} onClick={() => run('Stop', () => api.stopSite(site.id))}>
+              Stop
+            </button>
+          ) : (
+            <button
+              className="btn primary"
+              disabled={busy || !ready}
+              onClick={() => run('Start', () => api.startSite(site.id))}
+            >
+              {rt.status === 'starting' ? 'Starting…' : 'Start'}
+            </button>
+          )}
+        </div>
+      </header>
+
+      {rt.status === 'error' && rt.error && <div className="banner error">{rt.error}</div>}
+
+      <div className="actions">
+        <button className="action" disabled={!ready} onClick={() => run('Open site', () => api.openSite(site.id))}>
+          <strong>Open site</strong>
+          <span>In your browser</span>
         </button>
+        <button
+          className="action accent"
+          disabled={!ready || !site.admin.user}
+          onClick={() => run('WP Admin', () => api.openAdmin(site.id))}
+        >
+          <strong>WP Admin</strong>
+          <span>{site.admin.user ? `Logged in as ${site.admin.user}` : 'No admin user found'}</span>
+        </button>
+        <button className="action" disabled={!ready} onClick={() => run('Files', () => api.openFolder(site.id))}>
+          <strong>Files</strong>
+          <span>Show in Finder</span>
+        </button>
+        <button className="action" disabled={!ready} onClick={() => run('Editor', () => api.openEditor(site.id))}>
+          <strong>Editor</strong>
+          <span>VS Code, Cursor, Zed…</span>
+        </button>
+        <button className="action" disabled={!ready} onClick={() => run('Shell', () => api.openShell(site.id))}>
+          <strong>Site shell</strong>
+          <span>PHP {site.php} + WP-CLI</span>
+        </button>
+        <button className="action" disabled={!ready} onClick={() => run('Database', () => api.openAdminer(site.id))}>
+          <strong>Database</strong>
+          <span>Adminer</span>
+        </button>
+      </div>
+
+      {task && <TaskCard task={task} />}
+
+      {ready && (
+        <>
+          <nav className="tabs" role="tablist">
+            {(['overview', 'database', 'logs', 'backups'] as Tab[]).map((t) => (
+              <button
+                key={t}
+                role="tab"
+                aria-selected={tab === t}
+                className={tab === t ? 'active' : ''}
+                onClick={() => setTab(t)}
+              >
+                {t[0].toUpperCase() + t.slice(1)}
+              </button>
+            ))}
+          </nav>
+          {tab === 'overview' && <Overview site={site} state={state} run={run} busy={busy} onClone={onClone} />}
+          {tab === 'database' && <DatabaseTab site={site} run={run} />}
+          {tab === 'logs' && <LogsTab site={site} run={run} />}
+          {tab === 'backups' && <BackupsTab site={site} state={state} run={run} busy={busy} />}
+        </>
       )}
-      <button
-        className="icon-btn"
-        title={copied ? 'Copied' : 'Copy'}
-        aria-label={`Copy ${display ?? value}`}
-        onClick={() => {
-          void navigator.clipboard.writeText(value)
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1200)
-        }}
-      >
-        {copied ? '✓' : <CopyIcon />}
-      </button>
-    </span>
+    </div>
   )
 }
 
-/** Task output that stays scrolled to the newest line unless the user scrolls up to read. */
-function TaskLog({ lines }: { lines: string[] }) {
-  const ref = useRef<HTMLPreElement>(null)
-  const pinned = useRef(true)
-  useEffect(() => {
-    const el = ref.current
-    if (el && pinned.current) el.scrollTop = el.scrollHeight
-  }, [lines.length])
+// ---- Overview ---------------------------------------------------------------------------------------
+
+function Overview({
+  site,
+  state,
+  run,
+  busy,
+  onClone,
+}: {
+  site: Site
+  state: AppState
+  run: Run
+  busy: boolean
+  onClone(): void
+}) {
+  const api = window.wpdock
+  const url = siteUrl(state, site.domain, site.https)
+  const envKey = `${site.php}-${site.mysql}-${site.webServer}-${site.https}-${site.xdebug}`
+  const [changingDomain, setChangingDomain] = useState(false)
   return (
-    <pre
-      ref={ref}
-      className="log"
-      onScroll={(e) => {
-        const el = e.currentTarget
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-      }}
-    >
-      {lines.join('\n') || 'Working…'}
-    </pre>
+    <>
+      {changingDomain && <DomainDialog site={site} state={state} onClose={() => setChangingDomain(false)} />}
+      <EnvironmentCard key={envKey} site={site} state={state} run={run} busy={busy} />
+      <div className="cards">
+        <section className="card">
+          <h2>Site</h2>
+          <dl>
+            <dt>URL</dt>
+            <dd className="dd-row">
+              <Copyable value={url} display={url.replace(/^https?:\/\//, '')} />
+              <button className="btn small" disabled={busy} onClick={() => setChangingDomain(true)}>
+                Change…
+              </button>
+            </dd>
+            <dt>WordPress</dt>
+            <dd>{site.wpVersion || '—'}</dd>
+            <dt>Location</dt>
+            <dd className="path" title={site.path}>
+              {site.path.replace(/^\/Users\/[^/]+/, '~')}
+            </dd>
+            {state.folders.length > 0 && (
+              <>
+                <dt>Folder</dt>
+                <dd>
+                  <select
+                    className="inline-select"
+                    aria-label="Sidebar folder"
+                    value={state.folders.some((f) => f.id === site.folder) ? site.folder : ''}
+                    onChange={(e) => run('Move site', () => api.moveSiteToFolder(site.id, e.target.value || null))}
+                  >
+                    <option value="">No folder</option>
+                    {state.folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </dd>
+              </>
+            )}
+          </dl>
+        </section>
+        <section className="card">
+          <h2>WP Admin</h2>
+          <dl>
+            <dt>Username</dt>
+            <dd>{site.admin.user ? <Copyable value={site.admin.user} /> : '—'}</dd>
+            <dt>Password</dt>
+            <dd>
+              {site.admin.password ? <Copyable value={site.admin.password} secret /> : 'Unchanged from the original'}
+            </dd>
+            {site.admin.email && (
+              <>
+                <dt>Email</dt>
+                <dd>{site.admin.email}</dd>
+              </>
+            )}
+          </dl>
+        </section>
+      </div>
+
+      <PhpLimitsForm key={JSON.stringify(site.phpLimits)} site={site} run={run} />
+
+      <section className="tools-row">
+        <div>
+          <strong>Clone</strong>
+          <span>A full copy under a new name, with its own database.</span>
+        </div>
+        <button className="btn" disabled={busy} onClick={onClone}>
+          Clone…
+        </button>
+      </section>
+      <section className="tools-row">
+        <div>
+          <strong>Export</strong>
+          <span>One .zip with the files, a database dump and site details. WP Dock can import it again.</span>
+        </div>
+        <button className="btn" disabled={busy} onClick={() => run('Export', () => api.exportSite(site.id))}>
+          Export…
+        </button>
+      </section>
+      <section className="danger">
+        <div>
+          <strong>Delete site</strong>
+          <span>Moves the folder, database and backups to the Trash.</span>
+        </div>
+        <button className="btn danger" disabled={busy} onClick={() => run('Delete', () => api.deleteSite(site.id))}>
+          Delete…
+        </button>
+      </section>
+    </>
+  )
+}
+
+function EnvironmentCard({ site, state, run, busy }: { site: Site; state: AppState; run: Run; busy: boolean }) {
+  const initial = { webServer: site.webServer, php: site.php, mysql: site.mysql, https: site.https, xdebug: site.xdebug }
+  const [draft, setDraft] = useState(initial)
+  const [saving, setSaving] = useState(false)
+  const changes: SiteChanges = {}
+  for (const k of Object.keys(draft) as (keyof typeof draft)[]) {
+    if (draft[k] !== site[k]) (changes as Record<string, unknown>)[k] = draft[k]
+  }
+  const dirty = Object.keys(changes).length > 0
+  const xdebugAvailable = state.env.xdebug.includes(draft.php)
+  const phpOpt = state.env.php.find((v) => v.version === draft.php)
+  const mysqlOpt = state.env.mysql.find((v) => v.version === draft.mysql)
+  const downloads = [
+    phpOpt && !phpOpt.installed ? `PHP ${phpOpt.full}` : null,
+    mysqlOpt && !mysqlOpt.installed ? `MySQL ${mysqlOpt.full}` : null,
+  ].filter(Boolean)
+  const running = state.runtime[site.id]?.status === 'running'
+  const restarts = !!(changes.php || changes.mysql || changes.webServer || changes.xdebug !== undefined)
+
+  const apply = () => {
+    setSaving(true)
+    void run('Environment', () => window.wpdock.changeSite(site.id, changes)).finally(() => setSaving(false))
+  }
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Environment</h2>
+        {dirty && (
+          <div className="row">
+            <button className="btn small" onClick={() => setDraft(initial)} disabled={saving}>
+              Reset
+            </button>
+            <button className="btn small primary" onClick={apply} disabled={saving || busy}>
+              {saving ? 'Applying…' : 'Apply changes'}
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="env-grid">
+        <label>
+          <span>Web server</span>
+          <select
+            value={draft.webServer}
+            onChange={(e) => setDraft({ ...draft, webServer: e.target.value as WebServer })}
+          >
+            {state.env.webServers.map((w) => (
+              <option key={w.id} value={w.id} disabled={!w.available}>
+                {w.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>PHP</span>
+          <select
+            value={draft.php}
+            onChange={(e) =>
+              setDraft({
+                ...draft,
+                php: e.target.value,
+                xdebug: draft.xdebug && state.env.xdebug.includes(e.target.value),
+              })
+            }
+          >
+            {state.env.php.map((v) => (
+              <option key={v.version} value={v.version}>
+                {v.full}
+                {v.installed ? '' : ' (download)'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>MySQL</span>
+          <select value={draft.mysql} onChange={(e) => setDraft({ ...draft, mysql: e.target.value })}>
+            {state.env.mysql.map((v) => (
+              <option key={v.version} value={v.version}>
+                {v.full}
+                {v.installed ? '' : ' (download)'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="env-toggle">
+          <span>HTTPS</span>
+          <Toggle label="HTTPS" checked={draft.https} onChange={(v) => setDraft({ ...draft, https: v })} />
+        </div>
+        <div className="env-toggle">
+          <span>Xdebug</span>
+          <Toggle
+            label="Xdebug"
+            checked={draft.xdebug}
+            disabled={!xdebugAvailable}
+            onChange={(v) => setDraft({ ...draft, xdebug: v })}
+          />
+        </div>
+      </div>
+      {dirty && (
+        <p className="hint">
+          {changes.mysql
+            ? `The database is exported from MySQL ${site.mysql} and imported into MySQL ${changes.mysql}. `
+            : ''}
+          {changes.https !== undefined
+            ? `URLs in the database are rewritten to ${changes.https ? 'https' : 'http'}://. `
+            : ''}
+          {downloads.length ? `${downloads.join(' and ')} will be downloaded first. ` : ''}
+          {running && restarts ? 'The site restarts.' : ''}
+        </p>
+      )}
+      {!xdebugAvailable && (
+        <p className="hint">Xdebug isn’t available for PHP {draft.php} in this build of WP Dock.</p>
+      )}
+      {draft.xdebug && (
+        <p className="hint">
+          Xdebug connects to your editor on port 9003 for every request. In VS Code, install “PHP Debug” and start
+          “Listen for Xdebug”; no path mappings are needed.
+        </p>
+      )}
+      {(site.https || draft.https) && !state.httpsTrusted && (
+        <div className="banner">
+          <span>
+            Browsers warn about the certificate until you trust WP Dock’s local certificate authority (once per Mac).
+          </span>
+          <button className="btn small" onClick={() => run('Trust certificate', () => window.wpdock.trustHttps())}>
+            Trust certificate…
+          </button>
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -122,176 +426,220 @@ function PhpLimitsForm({ site, run }: { site: Site; run: Run }) {
   )
 }
 
-export function SiteDetail({ site, state, run }: Props) {
-  const rt = state.runtime[site.id] ?? { status: 'stopped' }
-  const busy = ['provisioning', 'starting', 'stopping'].includes(rt.status)
-  const running = rt.status === 'running'
-  const ready = rt.status !== 'provisioning'
-  const url = `http://${site.domain}:${state.settings.ports.http}`
-  const task = [...state.tasks].reverse().find((t) => t.siteId === site.id)
-  const api = window.wpdock
+// ---- Database ---------------------------------------------------------------------------------------
+
+function DatabaseTab({ site, run }: { site: Site; run: Run }) {
+  const host = `127.0.0.1:${site.ports.db || '—'}`
+  return (
+    <div className="cards">
+      <section className="card">
+        <h2>Connection</h2>
+        <dl>
+          <dt>Database</dt>
+          <dd>
+            <Copyable value={site.db.name} />
+          </dd>
+          <dt>Host</dt>
+          <dd>
+            <Copyable value={host} />
+          </dd>
+          <dt>User</dt>
+          <dd>
+            <Copyable value={site.db.user} />
+          </dd>
+          <dt>Password</dt>
+          <dd>
+            <Copyable value={site.db.password} />
+          </dd>
+          <dt>Server</dt>
+          <dd>MySQL {site.mysql}, this site only</dd>
+        </dl>
+      </section>
+      <section className="card">
+        <h2>Tools</h2>
+        <p className="muted small">
+          Adminer opens already signed in. TablePlus, Sequel Ace or DBeaver connect with these details while the site
+          is running. In the site shell, <code>wp db cli</code> and <code>mysql</code> already point here.
+        </p>
+        <div className="row">
+          <button className="btn" onClick={() => run('Adminer', () => window.wpdock.openAdminer(site.id))}>
+            Open Adminer
+          </button>
+          <button className="btn" onClick={() => run('Shell', () => window.wpdock.openShell(site.id))}>
+            Open site shell
+          </button>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+// ---- Logs -------------------------------------------------------------------------------------------
+
+const LOG_KINDS: { id: LogKind; label: string }[] = [
+  { id: 'php', label: 'PHP errors' },
+  { id: 'debug', label: 'debug.log' },
+  { id: 'web', label: 'Web server' },
+  { id: 'fpm', label: 'PHP-FPM' },
+  { id: 'mysql', label: 'MySQL' },
+]
+
+function LogsTab({ site, run }: { site: Site; run: Run }) {
+  const [kind, setKind] = useState<LogKind>('php')
+  const [log, setLog] = useState<{ path: string; text: string; exists: boolean } | null>(null)
+  const [debugOn, setDebugOn] = useState<boolean | null>(null)
+
+  const refresh = useCallback(() => {
+    window.wpdock
+      .readLog(site.id, kind)
+      .then(setLog)
+      .catch(() => {})
+  }, [site.id, kind])
+
+  useEffect(() => {
+    setLog(null)
+    refresh()
+    const t = setInterval(refresh, 2500)
+    return () => clearInterval(t)
+  }, [refresh])
+
+  useEffect(() => {
+    window.wpdock
+      .wpDebugEnabled(site.id)
+      .then(setDebugOn)
+      .catch(() => setDebugOn(null))
+  }, [site.id])
 
   return (
-    <div className="detail">
-      <header className="detail-head">
-        <div>
-          <h1>{site.name}</h1>
-          <a
-            className="url"
-            href={url}
-            onClick={(e) => (e.preventDefault(), run('Open site', () => api.openSite(site.id)))}
-          >
-            {url}
-          </a>
+    <section className="card">
+      <div className="card-head wrap">
+        <div className="segmented" role="tablist">
+          {LOG_KINDS.map((k) => (
+            <button key={k.id} className={kind === k.id ? 'active' : ''} onClick={() => setKind(k.id)}>
+              {k.label}
+            </button>
+          ))}
         </div>
-        <div className="head-right">
-          <span className={`pill ${rt.status}`}>
-            <span className={`dot ${rt.status}`} />
-            {STATUS_LABEL[rt.status]}
+        <div className="row">
+          <span className="inline-toggle" title="WP_DEBUG and WP_DEBUG_LOG on: errors go to wp-content/debug.log">
+            <span>WP_DEBUG</span>
+            <Toggle
+              label="WP_DEBUG"
+              checked={!!debugOn}
+              disabled={debugOn === null}
+              onChange={(v) =>
+                void run('WP_DEBUG', async () => {
+                  await window.wpdock.setWpDebug(site.id, v)
+                  setDebugOn(v)
+                })
+              }
+            />
           </span>
-          {running ? (
-            <button className="btn" disabled={busy} onClick={() => run('Stop', () => api.stopSite(site.id))}>
-              Stop
-            </button>
-          ) : (
-            <button
-              className="btn primary"
-              disabled={busy || !ready}
-              onClick={() => run('Start', () => api.startSite(site.id))}
-            >
-              {rt.status === 'starting' ? 'Starting…' : 'Start'}
+          {log?.exists && (
+            <button className="btn small" onClick={() => run('Reveal', () => window.wpdock.revealPath(log.path))}>
+              Show in Finder
             </button>
           )}
         </div>
-      </header>
-
-      {rt.status === 'error' && rt.error && <div className="banner error">{rt.error}</div>}
-
-      <div className="actions">
-        <button className="action" disabled={!ready} onClick={() => run('Open site', () => api.openSite(site.id))}>
-          <strong>Open site</strong>
-          <span>In your browser</span>
-        </button>
-        <button
-          className="action accent"
-          disabled={!ready || !site.admin.user}
-          onClick={() => run('WP Admin', () => api.openAdmin(site.id))}
-        >
-          <strong>WP Admin</strong>
-          <span>{site.admin.user ? `Logged in as ${site.admin.user}` : 'No admin user found'}</span>
-        </button>
-        <button className="action" disabled={!ready} onClick={() => run('Folder', () => api.openFolder(site.id))}>
-          <strong>Folder</strong>
-          <span>Reveal in Finder</span>
-        </button>
-        <button className="action" disabled={!ready} onClick={() => run('Editor', () => api.openEditor(site.id))}>
-          <strong>Editor</strong>
-          <span>VS Code or Cursor</span>
-        </button>
-        <button className="action" disabled={!ready} onClick={() => run('Shell', () => api.openShell(site.id))}>
-          <strong>Site shell</strong>
-          <span>PHP {site.phpVersion} + WP-CLI</span>
-        </button>
-        <button className="action" disabled={!ready} onClick={() => run('Database', () => api.openAdminer(site.id))}>
-          <strong>Database</strong>
-          <span>Adminer</span>
-        </button>
       </div>
+      <LogView
+        className="log tall"
+        text={log?.text ?? ''}
+        empty={
+          log === null
+            ? 'Loading…'
+            : log.exists
+              ? 'Empty so far.'
+              : kind === 'debug'
+                ? 'No debug.log yet. Turn on WP_DEBUG to have WordPress write one.'
+                : 'Nothing logged yet.'
+        }
+      />
+      {log && <p className="muted small path-line">{log.path.replace(/^\/Users\/[^/]+/, '~')}</p>}
+    </section>
+  )
+}
 
-      {task && (
-        <section className={`card task ${task.status}`}>
-          <div className="card-head">
-            <h2>
-              {task.title}
-              {task.status === 'running' && <span className="spinner" />}
-            </h2>
-            {task.status !== 'running' && (
-              <button className="mini" onClick={() => api.dismissTask(task.id)}>
-                Dismiss
-              </button>
-            )}
-          </div>
-          {task.progress !== undefined && (
-            <div className="progress">
-              <div style={{ width: `${Math.round(task.progress * 100)}%` }} />
-            </div>
-          )}
-          {task.error && <div className="banner error">{task.error}</div>}
-          <TaskLog lines={task.lines} />
-        </section>
+// ---- Backups ----------------------------------------------------------------------------------------
+
+function BackupsTab({ site, state, run, busy }: { site: Site; state: AppState; run: Run; busy: boolean }) {
+  const [backups, setBackups] = useState<Backup[] | null>(null)
+  const [label, setLabel] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const siteTasks = state.tasks.filter((t) => t.siteId === site.id)
+  const lastTask = siteTasks.at(-1)
+  const taskKey = `${siteTasks.length}-${lastTask?.id}-${lastTask?.status}`
+
+  const load = useCallback(() => {
+    window.wpdock
+      .listBackups(site.id)
+      .then(setBackups)
+      .catch((err) => setError(errMsg(err)))
+  }, [site.id])
+
+  // Reload whenever a task for this site changes state (a backup or restore just finished).
+  useEffect(load, [load, taskKey])
+
+  return (
+    <section className="card">
+      <div className="card-head wrap">
+        <h2>Backups</h2>
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void run('Backup', async () => {
+              await window.wpdock.createBackup(site.id, label)
+              setLabel('')
+              load()
+            })
+          }}
+        >
+          <input
+            className="inline-input"
+            placeholder="Label (optional)"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+          <button className="btn small primary" disabled={busy}>
+            Back up now
+          </button>
+        </form>
+      </div>
+      <p className="muted small">
+        Snapshots of the files and database, kept on this Mac. File copies are APFS clones, so they take almost no
+        extra space until files change.
+      </p>
+      {error && <div className="banner error">{error}</div>}
+      {backups?.length === 0 && <div className="muted">No backups yet.</div>}
+      {backups && backups.length > 0 && (
+        <table className="table">
+          <tbody>
+            {backups.map((b) => (
+              <tr key={b.id}>
+                <td>{new Date(b.createdAt).toLocaleString()}</td>
+                <td>{b.label}</td>
+                <td className="muted">{formatBytes(b.size)}</td>
+                <td className="actions-cell">
+                  <button
+                    className="btn small"
+                    disabled={busy}
+                    onClick={() => run('Restore', () => window.wpdock.restoreBackup(site.id, b.id).then(load))}
+                  >
+                    Restore…
+                  </button>
+                  <button
+                    className="btn small ghost-danger"
+                    onClick={() => run('Delete backup', () => window.wpdock.deleteBackup(site.id, b.id).then(load))}
+                  >
+                    Delete
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
-
-      {ready && (
-        <>
-          <div className="cards">
-            <section className="card">
-              <h2>Site</h2>
-              <dl>
-                <dt>URL</dt>
-                <dd>
-                  <Copyable value={url} display={`${site.domain}:${state.settings.ports.http}`} />
-                </dd>
-                <dt>WordPress</dt>
-                <dd>{site.wpVersion || '—'}</dd>
-                <dt>PHP</dt>
-                <dd>{site.phpVersion}</dd>
-                <dt>Folder</dt>
-                <dd className="path" title={site.path}>
-                  {site.path.replace(/^\/Users\/[^/]+/, '~')}
-                </dd>
-              </dl>
-            </section>
-            <section className="card">
-              <h2>WP Admin</h2>
-              <dl>
-                <dt>Username</dt>
-                <dd>{site.admin.user ? <Copyable value={site.admin.user} /> : '—'}</dd>
-                <dt>Password</dt>
-                <dd>
-                  {site.admin.password ? <Copyable value={site.admin.password} secret /> : 'Imported (unchanged)'}
-                </dd>
-                {site.admin.email && (
-                  <>
-                    <dt>Email</dt>
-                    <dd>{site.admin.email}</dd>
-                  </>
-                )}
-              </dl>
-            </section>
-            <section className="card">
-              <h2>Database</h2>
-              <dl>
-                <dt>Name</dt>
-                <dd>
-                  <Copyable value={site.db.name} />
-                </dd>
-                <dt>Host</dt>
-                <dd>
-                  <Copyable value={`127.0.0.1:${state.settings.ports.mysql}`} />
-                </dd>
-                <dt>User / pass</dt>
-                <dd>
-                  <code>
-                    {site.db.user} / {site.db.password}
-                  </code>
-                </dd>
-              </dl>
-            </section>
-          </div>
-
-          <PhpLimitsForm key={JSON.stringify(site.phpLimits)} site={site} run={run} />
-
-          <section className="danger">
-            <div>
-              <strong>Delete site</strong>
-              <span>Moves the folder to the Trash and drops the database.</span>
-            </div>
-            <button className="btn danger" disabled={busy} onClick={() => run('Delete', () => api.deleteSite(site.id))}>
-              Delete…
-            </button>
-          </section>
-        </>
-      )}
-    </div>
+    </section>
   )
 }

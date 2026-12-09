@@ -1,16 +1,33 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import os from 'node:os'
 import path from 'node:path'
-import type { CreateSiteInput, ImportSiteInput, PhpLimits } from '../shared/types'
+import type {
+  CreateSiteInput,
+  ImportSiteInput,
+  LogKind,
+  MenuItemSpec,
+  PhpLimits,
+  SiteChanges,
+} from '../shared/types'
+import { addToClaudeDesktop, ControlServer, mcpInfo } from './control'
+import { isCaTrusted, trustCa } from './https'
+import { dataDir } from './paths'
+import { listLocalSites, migrateFromLocal } from './local-migration'
+import { cloneSite, createBackup, deleteBackup, exportSite, listBackups, restoreBackup } from './site-ops'
 import { openSiteShell } from './site-shell'
-import { SiteManager } from './sites'
+import { SiteManager, slugify } from './sites'
+import { saveSettings } from './store'
 import { run } from './util/proc'
 
+// Development only: run a second, separate copy (its own sites, settings and ports) next to an installed one.
+if (!app.isPackaged && process.env.WPDOCK_DATA_DIR) app.setPath('userData', path.resolve(process.env.WPDOCK_DATA_DIR))
 if (!app.requestSingleInstanceLock()) app.exit(0)
 // Keep Chromium's caches out of the way of WP Dock's own data (sites.json, mysql/, logs/…).
 app.setPath('sessionData', path.join(app.getPath('userData'), 'Chromium'))
 
 let win: BrowserWindow | null = null
 let manager: SiteManager
+let control: ControlServer
 
 function createWindow() {
   win = new BrowserWindow({
@@ -41,6 +58,46 @@ function createWindow() {
   win.on('closed', () => (win = null))
 }
 
+function buildMenu() {
+  app.setAboutPanelOptions({
+    applicationName: 'WP Dock',
+    applicationVersion: app.getVersion(),
+    copyright: 'Copyright © 2026 WP Dock contributors',
+    credits: 'Local WordPress sites with PHP, MySQL, Caddy, nginx and Apache.\nBundled open-source software: Help → Third-Party Licenses.',
+  })
+  const notices = app.isPackaged
+    ? path.join(process.resourcesPath, 'THIRD_PARTY_NOTICES.md')
+    : path.join(app.getAppPath(), 'resources', 'THIRD_PARTY_NOTICES.md')
+  const devOnly: MenuItemConstructorOptions[] = app.isPackaged
+    ? []
+    : [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }]
+  const template: MenuItemConstructorOptions[] = [
+    { role: 'appMenu' },
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        ...devOnly,
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    { role: 'windowMenu' },
+    {
+      role: 'help',
+      submenu: [
+        { label: 'Third-Party Licenses', click: () => void shell.openPath(notices) },
+        { label: 'Show WP Dock Data in Finder', click: () => void shell.openPath(dataDir()) },
+      ],
+    },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
 const EDITORS = [
   'com.microsoft.VSCode',
   'com.todesktop.230313mzl4w4u92' /* Cursor */,
@@ -60,26 +117,160 @@ async function openInEditor(dir: string) {
 function registerIpc() {
   const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>) =>
     ipcMain.handle(channel, (_e, ...args) => fn(...(args as A)))
+  const confirm = async (message: string, detail: string, action: string) => {
+    const { response } = await dialog.showMessageBox(win!, {
+      type: 'warning',
+      buttons: [action, 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      message,
+      detail,
+    })
+    return response === 0
+  }
 
   handle('state:get', () => manager.snapshot())
   handle('site:create', (input: CreateSiteInput) => manager.createSite(input))
   handle('site:import', (input: ImportSiteInput) => manager.importSite(input))
   handle('site:start', (id: string) => manager.startSite(id))
   handle('site:stop', (id: string) => manager.stopSite(id))
+  handle('site:change', (id: string, changes: SiteChanges) => manager.changeSite(id, changes))
+  handle('site:domain', (id: string, name: string) => manager.changeDomain(id, name))
+  handle('settings:web-ports', (ports: { http: number; https: number }) =>
+    manager.setWebPorts({ http: Number(ports?.http), https: Number(ports?.https) }),
+  )
+  handle('services:retry', () => manager.retryServices())
   handle('site:php-limits', (id: string, limits: PhpLimits) => manager.updatePhpLimits(id, limits))
   handle('task:dismiss', (id: string) => manager.dismissTask(id))
 
+  handle('local:list', () => listLocalSites(manager))
+  handle('local:migrate', (localId: string) => migrateFromLocal(manager, localId))
+  handle('site:clone', (id: string, name: string) => cloneSite(manager, id, name))
+
+  handle('site:export', async (id: string, dest?: string) => {
+    const site = manager.get(id)
+    // A caller (a script, a test) may name the zip itself; then there is no dialog.
+    if (dest) {
+      if (!path.isAbsolute(dest) || !dest.endsWith('.zip')) throw new Error('Export path must be an absolute .zip path')
+      await exportSite(manager, id, dest)
+      return dest
+    }
+    const date = new Date().toISOString().slice(0, 10)
+    const res = await dialog.showSaveDialog(win!, {
+      title: `Export ${site.name}`,
+      defaultPath: path.join(os.homedir(), 'Desktop', `${slugify(site.name)}-${date}.zip`),
+      filters: [{ name: 'Zip archive', extensions: ['zip'] }],
+    })
+    if (res.canceled || !res.filePath) return null
+    await exportSite(manager, id, res.filePath)
+    shell.showItemInFolder(res.filePath)
+    return res.filePath
+  })
+
+  handle('folder:create', (name: string) => manager.createFolder(name))
+  handle('folder:rename', (id: string, name: string) => manager.renameFolder(id, name))
+  handle('folder:collapse', (id: string, collapsed: boolean) => manager.setFolderCollapsed(id, collapsed))
+  handle('folder:move', (id: string, index: number) => manager.moveFolder(id, index))
+  handle('site:folder', (siteId: string, folderId: string | null) => manager.moveSiteToFolder(siteId, folderId))
+  handle('folder:delete', async (id: string) => {
+    const folder = manager.getFolder(id)
+    const count = manager.sites.filter((s) => s.folder === id).length
+    if (count) {
+      const ok = await confirm(
+        `Delete the folder “${folder.name}”?`,
+        `Its ${count === 1 ? 'site stays' : `${count} sites stay`} in WP Dock, just no longer in a folder. Nothing on disk changes.`,
+        'Delete folder',
+      )
+      if (!ok) return false
+    }
+    manager.deleteFolder(id)
+    return true
+  })
+  handle(
+    'menu:popup',
+    (items: MenuItemSpec[]) =>
+      new Promise<string | null>((resolve) => {
+        const build = (specs: MenuItemSpec[]): MenuItemConstructorOptions[] =>
+          specs.map((s) =>
+            s.type === 'separator'
+              ? { type: 'separator' }
+              : {
+                  label: String(s.label ?? ''),
+                  enabled: s.enabled !== false,
+                  ...(s.checked !== undefined ? { type: 'checkbox' as const, checked: !!s.checked } : {}),
+                  ...(s.submenu ? { submenu: build(s.submenu) } : {}),
+                  ...(s.id ? { click: () => resolve(s.id!) } : {}),
+                },
+          )
+        // On macOS the close callback can arrive just before the click; the click wins if it comes.
+        Menu.buildFromTemplate(build(items)).popup({
+          window: win ?? undefined,
+          callback: () => setTimeout(() => resolve(null), 150),
+        })
+      }),
+  )
+
+  handle('mcp:info', () => mcpInfo(control, manager.settings.aiAccess))
+  handle('mcp:set-enabled', async (on: boolean) => {
+    manager.settings.aiAccess = !!on
+    saveSettings(manager.settings)
+    if (on) await control.start()
+    else await control.stop()
+    manager.changed()
+    return mcpInfo(control, manager.settings.aiAccess)
+  })
+  handle('mcp:add-claude-desktop', () => addToClaudeDesktop())
+
+  handle('backup:list', (id: string) => listBackups(id))
+  handle('backup:create', (id: string, label?: string) => createBackup(manager, id, label))
+  handle('backup:restore', async (id: string, backupId: string) => {
+    const site = manager.get(id)
+    const backup = (await listBackups(id)).find((b) => b.id === backupId)
+    if (!backup) throw new Error('Backup not found')
+    const ok = await confirm(
+      `Restore ${site.name} to ${new Date(backup.createdAt).toLocaleString()}?`,
+      "The site's current files and database are replaced by the backup. Make a backup first if you want to keep them.",
+      'Restore',
+    )
+    if (!ok) return false
+    await restoreBackup(manager, id, backupId)
+    return true
+  })
+  handle('backup:delete', async (id: string, backupId: string) => {
+    const ok = await confirm('Delete this backup?', 'It is moved to the Trash.', 'Delete')
+    if (!ok) return false
+    await deleteBackup(id, backupId, (p) => shell.trashItem(p))
+    manager.changed()
+    return true
+  })
+
+  handle('log:read', (id: string, kind: LogKind) => manager.readLog(id, kind))
+  handle('wp:debug', (id: string, on: boolean) => manager.setWpDebug(id, on))
+  handle('wp:debug-get', (id: string) => manager.wpDebugEnabled(id))
+
+  handle('https:trust', async () => {
+    const ok = await confirm(
+      'Trust WP Dock’s local certificate?',
+      'This adds "WP Dock Local CA" to your login keychain as a trusted root, so https:// sites open without warnings. ' +
+        'macOS asks for your password to allow it. The certificate only exists on this Mac; you can remove it any time in Keychain Access.',
+      'Trust certificate',
+    )
+    if (!ok) return false
+    await manager.boot()
+    await trustCa()
+    manager.httpsTrusted = await isCaTrusted()
+    manager.changed()
+    return manager.httpsTrusted
+  })
+
   handle('site:delete', async (id: string) => {
     const site = manager.get(id)
-    const { response } = await dialog.showMessageBox(win!, {
-      type: 'warning',
-      buttons: ['Delete site', 'Cancel'],
-      defaultId: 1,
-      cancelId: 1,
-      message: `Delete ${site.name}?`,
-      detail: `The site folder is moved to the Trash:\n${site.path}\n\nThe database "${site.db.name}" is dropped. That part can't be undone.`,
-    })
-    if (response !== 0) return false
+    const ok = await confirm(
+      `Delete ${site.name}?`,
+      `The site folder, its database and its backups are moved to the Trash:\n${site.path}`,
+      'Delete site',
+    )
+    if (!ok) return false
     await manager.deleteSite(id, (p) => shell.trashItem(p))
     return true
   })
@@ -93,8 +284,12 @@ function registerIpc() {
     const err = await shell.openPath(manager.get(id).path)
     if (err) throw new Error(err)
   })
+  handle('open:path', (p: string) => shell.showItemInFolder(p))
   handle('open:editor', (id: string) => openInEditor(manager.get(id).path))
-  handle('open:shell', (id: string) => openSiteShell(manager.get(id), manager.mysql.clientCnf))
+  handle('open:shell', (id: string) => {
+    const info = manager.shellInfo(id)
+    return openSiteShell(info.site, info.mysqlBinDir, info.clientCnf)
+  })
   handle('open:adminer', async (id: string) => shell.openExternal(await manager.adminerUrl(id)))
   handle('open:mailpit', async () => {
     await manager.boot()
@@ -133,11 +328,22 @@ function registerIpc() {
 
 app.whenReady().then(() => {
   manager = new SiteManager()
+  control = new ControlServer(manager)
   manager.onChange(() => win?.webContents.send('state:changed', manager.snapshot()))
+  if (manager.settings.aiAccess) {
+    control.start().catch((err) => console.error('[wp-dock] AI tools connection not started:', err.message))
+  }
   registerIpc()
+  buildMenu()
   createWindow()
-  // Start the shared servers right away so the first site starts quickly; errors show in the UI.
-  manager.boot().catch((err) => console.error('[wp-dock] service start failed:', err.message))
+  // Start the router right away so the first site starts quickly; errors show in the UI.
+  manager
+    .boot()
+    .then(async () => {
+      manager.httpsTrusted = await isCaTrusted()
+      manager.changed()
+    })
+    .catch((err) => console.error('[wp-dock] service start failed:', err.message))
 })
 
 app.on('second-instance', () => {
@@ -159,6 +365,7 @@ app.on('before-quit', (e) => {
   if (quitting || !manager) return
   e.preventDefault()
   quitting = true
+  void control?.stop()
   manager
     .shutdown()
     .catch((err) => console.error('[wp-dock] shutdown error:', err))

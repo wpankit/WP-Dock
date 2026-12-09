@@ -1,14 +1,19 @@
 import { bin, dataPath } from '../paths'
-import { ManagedProcess, isPortFree, waitForPort } from '../util/proc'
+import { ManagedProcess, findFreePort, isPortFree, waitForPort } from '../util/proc'
 
 /** Mailpit catches every email PHP sends (via sendmail_path) so nothing leaves the machine. */
 export class MailpitService {
   private proc: ManagedProcess
 
+  /**
+   * @param smtpPort, uiPort the ports in settings. If another app has one, Mailpit takes the next free
+   *   port instead (not one in `reserved()`), since nobody types these ports.
+   */
   constructor(
-    readonly smtpPort: number,
-    readonly uiPort: number,
+    public smtpPort: number,
+    public uiPort: number,
     runDir: string,
+    private reserved: () => Set<number> = () => new Set(),
   ) {
     this.proc = new ManagedProcess('mailpit', runDir, dataPath('logs', 'mailpit.log'))
   }
@@ -32,9 +37,10 @@ export class MailpitService {
 
   async start(): Promise<void> {
     if (this.running) return
-    for (const port of [this.smtpPort, this.uiPort]) {
-      if (!(await isPortFree(port))) throw new Error(`Port ${port} is already in use`)
-    }
+    const free = async (port: number, other: number) =>
+      (await isPortFree(port)) ? port : findFreePort(port + 1, new Set([...this.reserved(), other]))
+    this.smtpPort = await free(this.smtpPort, this.uiPort)
+    this.uiPort = await free(this.uiPort, this.smtpPort)
     this.proc.start(bin.mailpit(), [
       '--smtp',
       `127.0.0.1:${this.smtpPort}`,

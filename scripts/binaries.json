@@ -1,9 +1,10 @@
 {
-  "$comment": "Server binaries for WP Dock (macOS arm64). `bundled` versions are fetched into ./vendor by `npm run fetch-binaries` and shipped inside the app; the other versions are downloaded by the app on first use into ~/Library/Application Support/WP Dock/services.",
+  "$comment": "Server binaries for WP Dock (macOS arm64). `bundled` versions are fetched into ./vendor by `npm run fetch-binaries` and shipped inside the app; the other versions are downloaded by the app on first use into ~/Library/Application Support/WP Dock/services. PHP 7.4 and MySQL 5.7 are WP Dock's own builds (scripts/build-php74.sh, scripts/build-mysql57.sh), attached to GitHub releases of this repository. `sha256` maps a download (php-<version>[-<kind>], mysql-<version>) to the SHA-256 the app checks it against.",
   "php": {
     "default": "8.3",
     "bundled": ["8.3"],
     "versions": {
+      "7.4": "7.4.33",
       "8.0": "8.0.30",
       "8.1": "8.1.34",
       "8.2": "8.2.32",
@@ -11,12 +12,24 @@
       "8.4": "8.4.23",
       "8.5": "8.5.8"
     },
-    "url": "https://dl.static-php.dev/static-php-cli/bulk/php-{version}-{kind}-macos-aarch64.tar.gz"
+    "url": "https://dl.static-php.dev/static-php-cli/bulk/php-{version}-{kind}-macos-aarch64.tar.gz",
+    "builds": {
+      "7.4": {
+        "url": "https://github.com/wpankit/WP-Dock/releases/download/binaries-php-{version}/php-{version}-macos14-arm64.tar.gz",
+        "xdebug": true
+      }
+    }
   },
   "mysql": {
     "default": "8.4",
     "bundled": ["8.4"],
     "versions": {
+      "5.7": {
+        "version": "5.7.44",
+        "urls": [
+          "https://github.com/wpankit/WP-Dock/releases/download/binaries-mysql-{version}/mysql-{version}-macos14-arm64.tar.gz"
+        ]
+      },
       "8.0": {
         "version": "8.0.46",
         "urls": [
@@ -74,5 +87,9 @@
   "adminer": {
     "version": "6.3.2",
     "url": "https://github.com/vrana/adminer/releases/download/v{version}/adminer-{version}-mysql-en.php"
+  },
+  "sha256": {
+    "php-7.4.33": "54b903425221e60a0c89980d1954a02536239e1cbd36381c4291bf8cce219160",
+    "mysql-5.7.44": "e0ef41393cc14cd684748b2d83d09a17bcfa9776623803ff502759fbcc085109"
   }
 }

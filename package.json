@@ -39,6 +39,8 @@
     "fetch-binaries": "node scripts/fetch-binaries.mjs",
     "build-webservers": "bash scripts/build-webservers.sh",
     "build-xdebug": "bash scripts/build-xdebug.sh",
+    "build-php74": "bash scripts/build-php74.sh",
+    "build-mysql57": "bash scripts/build-mysql57.sh",
     "vendor": "npm run fetch-binaries && npm run build-webservers && npm run build-xdebug",
     "icon": "electron scripts/make-icon.mjs",
     "dist": "npm run typecheck && npm run build && npm run icon && electron-builder --mac --arm64",

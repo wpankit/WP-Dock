@@ -93,6 +93,14 @@ async function hashFile(file, algo) {
   return h.digest('hex')
 }
 
+// Check a download against the `sha256` map in binaries.json, when it has an entry for it.
+async function verifySha256(file, key) {
+  const expected = spec.sha256?.[key]
+  if (!expected) return
+  if ((await hashFile(file, 'sha256')) !== expected) throw new Error(`${key}: SHA-256 mismatch`)
+  console.log('    sha256 verified')
+}
+
 async function untar(archive, dir) {
   await mkdir(dir, { recursive: true })
   await run('tar', ['-xzf', archive, '-C', dir])
@@ -127,13 +135,24 @@ const components = {
         console.log(`  php ${version}: up to date`)
         continue
       }
-      console.log(`  php ${version} (static-php-cli "bulk" build: cli + fpm)`)
       const tmp = await freshTmp(key)
       const out = path.join(tmp, 'out')
-      for (const kind of ['cli', 'fpm']) {
-        const archive = path.join(tmp, `${kind}.tar.gz`)
-        await downloadFirst([fill(spec.php.url, { version, kind })], archive)
+      const own = spec.php.builds?.[minor]
+      if (own) {
+        // WP Dock's own build (scripts/build-php74.sh): one archive with php, php-fpm and its .so files.
+        console.log(`  php ${version} (WP Dock build)`)
+        const archive = path.join(tmp, 'php.tar.gz')
+        await downloadFirst([fill(own.url, { version })], archive)
+        await verifySha256(archive, `php-${version}`)
         await untar(archive, out)
+      } else {
+        console.log(`  php ${version} (static-php-cli "bulk" build: cli + fpm)`)
+        for (const kind of ['cli', 'fpm']) {
+          const archive = path.join(tmp, `${kind}.tar.gz`)
+          await downloadFirst([fill(spec.php.url, { version, kind })], archive)
+          await verifySha256(archive, `php-${version}-${kind}`)
+          await untar(archive, out)
+        }
       }
       for (const bin of ['php', 'php-fpm']) await chmod(path.join(out, bin), 0o755)
       await install(out, dir)
@@ -151,13 +170,14 @@ const components = {
         console.log(`  mysql ${version}: up to date`)
         continue
       }
-      console.log(`  mysql ${version} (Oracle macOS arm64 tarball, ~165 MB)`)
+      console.log(`  mysql ${version} (macOS arm64 tarball)`)
       const tmp = await freshTmp(key)
       const archive = path.join(tmp, 'mysql.tar.gz')
       await downloadFirst(
         urls.map((u) => fill(u, { version })),
         archive,
       )
+      await verifySha256(archive, `mysql-${version}`)
       const out = path.join(tmp, 'out')
       await untar(archive, out)
       const [top] = (await readdir(out)).filter((n) => n.startsWith('mysql-'))

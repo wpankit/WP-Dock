@@ -10,6 +10,10 @@ All notable changes to WP Dock are listed here. The format is based on
 
 - WP Dock is now open source under the GNU GPL, version 2 or later.
 - **Help → WP Dock on GitHub** and **Help → Report an Issue…** menu items.
+- **PHP 7.4** (with Xdebug 3.1) and **MySQL 5.7** for older sites, downloaded the first time a site
+  needs them. WP Dock builds both from source for Apple silicon. Sites migrated from Local on PHP
+  7.4 or MySQL 5.7 now keep those versions instead of moving to PHP 8.0 and MySQL 8.0.
+- Switching a site down to MySQL 5.7 rewrites MySQL 8's `utf8mb4_0900_*` collations in the dump.
 
 ## [0.1.0] - 2026-12-09
 

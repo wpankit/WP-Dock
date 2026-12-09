@@ -1,5 +1,9 @@
 # Third-party software in WP Dock
 
+WP Dock itself is free software under the GNU General Public License, version 2 or later. Its
+license is installed as `WP Dock.app/Contents/Resources/LICENSE.txt`, and its source code is at
+https://github.com/wpankit/WP-Dock.
+
 WP Dock bundles the open-source programs below, unmodified, in `Contents/Resources/vendor`.
 Each one stays under its own license. This file is installed as
 `WP Dock.app/Contents/Resources/THIRD_PARTY_NOTICES.md` (Help → Third-Party Licenses).

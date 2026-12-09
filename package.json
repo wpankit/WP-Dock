@@ -4,7 +4,29 @@
   "version": "0.1.0",
   "description": "A macOS desktop app for local WordPress development with real PHP-FPM, MySQL and Caddy.",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "GPL-2.0-or-later",
+  "author": "Ankit Panchal (https://github.com/wpankit)",
+  "homepage": "https://github.com/wpankit/WP-Dock#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wpankit/WP-Dock.git"
+  },
+  "bugs": {
+    "url": "https://github.com/wpankit/WP-Dock/issues"
+  },
+  "keywords": [
+    "wordpress",
+    "local-development",
+    "macos",
+    "electron",
+    "php",
+    "mysql",
+    "nginx",
+    "caddy",
+    "apache",
+    "wp-cli",
+    "mcp"
+  ],
   "main": "./out/main/index.js",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
@@ -21,7 +43,8 @@
     "icon": "electron scripts/make-icon.mjs",
     "dist": "npm run typecheck && npm run build && npm run icon && electron-builder --mac --arm64",
     "dist:unsigned": "npm run typecheck && npm run build && npm run icon && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --arm64 -c.mac.identity=- -c.mac.entitlements=build/entitlements.mac.adhoc.plist",
-    "format": "prettier --write src scripts electron.vite.config.ts"
+    "format": "prettier --write src scripts electron.vite.config.ts",
+    "format:check": "prettier --check src scripts electron.vite.config.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

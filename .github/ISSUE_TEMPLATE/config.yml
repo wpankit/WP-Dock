@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/wpankit/WP-Dock/security/advisories/new
+    about: Please report security problems privately, not in a public issue.
+  - name: Read the troubleshooting guide
+    url: https://github.com/wpankit/WP-Dock#troubleshooting
+    about: Answers to common problems, such as port 80 being in use or the first-open warning.

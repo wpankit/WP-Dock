@@ -1,55 +1,167 @@
-# WP Dock
+<p align="center">
+  <img src="build/icon.svg" width="96" height="96" alt="WP Dock icon">
+</p>
 
-A macOS desktop app for local WordPress development. Every site runs on its own real server
-processes, the same kind your sites run on in production:
+<h1 align="center">WP Dock</h1>
 
-- **PHP-FPM** 8.0 to 8.5, per site (static builds from [static-php-cli](https://github.com/crazywhalecc/static-php-cli), with mysqli, gd, imagick, intl, zip, sodium, opcache and more compiled in)
-- **MySQL** 8.4 LTS or 8.0, per site (Oracle's macOS arm64 builds)
-- **nginx**, **Apache** or **Caddy** as the site's web server, behind one shared **Caddy** router
-- **Xdebug** 3.5, **WP-CLI**, **Mailpit** (catches all outgoing mail) and **Adminer** (database UI)
+<p align="center">
+  <strong>Local WordPress development for Apple Silicon Macs, with real PHP-FPM, MySQL and nginx, Apache or Caddy for every site.</strong>
+</p>
 
-It does the same job as Local and WordPress Studio, with its own code. It isn't affiliated with
-either. It uses native binaries rather than WebAssembly PHP with SQLite, so real MySQL dumps and
-multi-GB imports work, and it can move your sites over from Local in one click. Claude Desktop and
-Claude Code can drive it too, through a built-in MCP connector (see [AI tools](#ai-tools-claude)).
+<p align="center">
+  <a href="https://github.com/wpankit/WP-Dock/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/wpankit/WP-Dock?label=release"></a>
+  <a href="LICENSE"><img alt="License: GPL v2 or later" src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue"></a>
+  <img alt="macOS 14+ on Apple Silicon" src="https://img.shields.io/badge/macOS-14%2B%20%C2%B7%20Apple%20Silicon-lightgrey?logo=apple">
+  <a href="https://github.com/wpankit/WP-Dock/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/wpankit/WP-Dock/actions/workflows/ci.yml/badge.svg"></a>
+</p>
 
-> Status: personal/team tool for Apple Silicon Macs. Builds as a signed, notarized DMG once you add a
-> Developer ID (see [Building the app](#building-the-app)). No auto-update.
+<p align="center">
+  <a href="https://github.com/wpankit/WP-Dock/releases/latest"><strong>Download for macOS</strong></a> ·
+  <a href="#features">Features</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-## Requirements
+![WP Dock showing a running site with its environment, admin login and PHP limits](docs/screenshots/overview.png)
 
-- macOS 14 or later on Apple Silicon (arm64)
-- Node.js 20.19+ or 22.12+ to build (`.nvmrc` pins 24: run `nvm use`)
-- Xcode Command Line Tools, only to build nginx, Apache and Xdebug from source
-- About 500 MB of disk for the bundled binaries, plus about 70 MB per extra PHP version and 160 MB
-  per extra MySQL version you pick
+WP Dock is a free, open-source desktop app that runs WordPress sites on your Mac. Every site gets
+its own real server processes, the same kind your sites run on in production, so what works
+locally works on your host too. There's no Docker, no Homebrew and no `/etc/hosts` editing: download
+the app, press **New site**, and you're in WP Admin a minute later.
 
-No Homebrew packages, no `/etc/hosts` edits and no admin password needed. Trusting the HTTPS
-certificate is optional and asks for your password once.
+It does the same job as Local and WordPress Studio, with its own code. Unlike Studio, it uses native
+PHP and MySQL rather than WebAssembly PHP with SQLite, so real MySQL dumps and multi-GB imports work.
+If you use Local today, WP Dock can copy your sites over in one click without touching them in Local.
 
-## Setup (from source)
+## Contents
 
-```bash
-nvm use
-npm install
-npm run vendor   # = fetch-binaries + build-webservers + build-xdebug, into ./vendor
-npm run dev      # launches the app
-```
+- [Features](#features)
+- [Download and install](#download-and-install)
+- [Quick start](#quick-start)
+- [Using WP Dock](#using-wp-dock)
+- [AI tools (Claude)](#ai-tools-claude)
+- [HTTPS](#https)
+- [Troubleshooting](#troubleshooting)
+- [FAQ](#faq)
+- [How it works](#how-it-works)
+- [Privacy](#privacy)
+- [Build from source](#build-from-source)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License](#license)
 
-`npm run vendor` takes about 10 minutes the first time, mostly compiling nginx, Apache and the
-Xdebug extensions. The app runs without nginx, Apache or Xdebug: those options are just greyed out
-until they're built.
+## Features
 
-## Using it
+**Real servers, per site**
+
+- **PHP-FPM** 8.0 to 8.5 (static builds from [static-php-cli](https://github.com/crazywhalecc/static-php-cli) with mysqli, gd, imagick, intl, zip, sodium, opcache and more compiled in)
+- **MySQL** 8.4 LTS or 8.0 (Oracle's own macOS arm64 builds)
+- **nginx**, **Apache** or **Caddy** as each site's web server, behind one shared Caddy router
+- Every site has its own processes, ports, `php.ini`, database server and logs, so sites never
+  affect each other
+
+**Clean addresses, no setup**
+
+- Sites live at `http://<name>.localhost`, on the standard ports 80 and 443
+- No `/etc/hosts` edits and no admin password: macOS and browsers resolve `*.localhost` on their own
+- Optional HTTPS with a locally trusted certificate
+- Alternate or custom ports when another app (such as Local) already uses 80 and 443
+
+**Change anything later**
+
+- Switch a site's PHP version, MySQL version or web server from a menu. Switching MySQL moves the
+  data across and only swaps it in once the import has worked.
+- Change a site's address; WP Dock rewrites the URLs in its database (serialization-safe)
+- Per-site PHP limits: upload size, post size, memory and execution time
+
+**Move in, back up, ship out**
+
+- **Migrate from Local** in one click: files are copied with APFS clones (instant, no extra disk
+  space) and nothing in Local is changed
+- **Import** a `.zip` of a site with its SQL dump, from WP Dock, Local or any host
+- **Export** a site as a zip that imports back into WP Dock or onto any host
+- **Backups** with one-click restore, and **clones** for trying risky changes
+
+**Developer tools built in**
+
+- One-click **WP Admin login**, no password typing
+- **Xdebug** 3.5 step debugging, toggled per site
+- A **site shell**: Terminal with the site's own `php`, `wp`, `mysql` and `mysqldump` ready to use
+- **WP-CLI**, **Mailpit** (catches every outgoing email) and **Adminer** (database UI, signed in)
+- A **log viewer** for PHP, `debug.log`, the web server, PHP-FPM and MySQL, plus a **WP_DEBUG** switch
+- Open a site in **VS Code, Cursor, VSCodium, Zed or Sublime Text**
+
+**Organised and AI-ready**
+
+- **Folders** to group sites in the sidebar, with start/stop for a whole folder
+- A built-in **[MCP](https://modelcontextprotocol.io) connector**, so Claude Desktop and Claude Code
+  can list, start and inspect your sites, run WP-CLI and read logs, with safety limits and an
+  activity log
+
+## Download and install
+
+**You need:** a Mac with Apple silicon (M1 or later) running macOS 14 Sonoma or later, and about
+1 GB of free disk space (the app is about 725 MB once installed, plus your sites).
+
+1. Download **`WP-Dock-<version>-arm64.dmg`** from the
+   [latest release](https://github.com/wpankit/WP-Dock/releases/latest).
+2. Open the DMG and drag **WP Dock** into **Applications**.
+3. Open WP Dock from Applications. The first time, macOS will block it, because releases aren't
+   notarized by Apple yet:
+   1. Click **Done** in the message that says Apple couldn't verify WP Dock.
+   2. Open **System Settings → Privacy & Security**, scroll down to **Security**, and click
+      **Open Anyway** next to the line about WP Dock.
+   3. Confirm with your password or Touch ID. You only do this once.
+
+   On macOS 14 you can instead Control-click WP Dock in Applications, choose **Open**, then **Open**
+   again.
+4. If you use Local, quit it before starting WP Dock, or choose **Alternate ports** in WP Dock's
+   Settings so both can run at once (see [Addresses and ports](#addresses-and-ports)).
+
+### Updating
+
+Quit WP Dock, download the new DMG and drag the new app over the old one in Applications. Your
+sites, databases and settings live outside the app, so they're kept. There's no auto-update yet: to
+hear about new versions, click **Watch → Custom → Releases** on the
+[GitHub page](https://github.com/wpankit/WP-Dock).
+
+### Uninstalling
+
+1. Quit WP Dock. This stops every site.
+2. Drag WP Dock from Applications to the Trash.
+3. To remove your data too, delete `~/WP Dock Sites` (your sites' files) and
+   `~/Library/Application Support/WP Dock` (databases, backups, settings and downloaded PHP and
+   MySQL versions). **This deletes your sites**, so export anything you want to keep first.
+4. If you trusted WP Dock's HTTPS certificate, remove it (see [HTTPS](#https)).
+5. If you connected Claude, remove the `wp-dock` entry: in Claude Desktop, **Settings → Developer →
+   Edit Config**; in Claude Code, run `claude mcp remove wp-dock --scope user`.
+
+## Quick start
+
+![The New WordPress site window with a site name, WordPress version, web server, PHP and MySQL](docs/screenshots/new-site.png)
+
+1. **Open WP Dock.** The router and the mail catcher start on their own; their green dots are at the
+   bottom of the sidebar.
+2. **Click New site**, type a name and pick the versions (the defaults are fine), then click
+   **Create site**. WP Dock downloads WordPress, creates the database, installs WordPress and starts
+   the site, which usually takes under a minute.
+3. **Click WP Admin.** You're logged in straight away. The generated admin password is on the site's
+   Overview if you ever need it.
+4. **Edit the code.** **Editor** opens the site in your code editor, and **Files** shows it in
+   Finder. WordPress lives in `~/WP Dock Sites/<site>/public`.
+5. **Stop the site** when you're done, or just quit WP Dock, which stops everything.
+
+## Using WP Dock
 
 ### Sites
 
 - **New site**: give it a name and pick the web server, PHP, MySQL and WordPress versions. WP Dock
   downloads WordPress with WP-CLI, creates the database, runs `wp core install`, sets pretty
-  permalinks and starts the site. The generated admin password is shown on the site page.
+  permalinks and starts the site.
 - **Start / Stop**: starts or stops the site's MySQL, PHP-FPM and web server, and adds or removes
-  its route in the router. Sites don't auto-start when WP Dock launches.
-- **Open site / WP Admin**: WP Admin logs you in with one click (see below).
+  its route in the router. Sites don't start on their own when WP Dock opens.
+- **Open site / WP Admin**: WP Admin logs you in with one click (see [One-click login](#one-click-login)).
 - **Change address** (Overview → Site → Change…): gives the site a new `<name>.localhost` address
   and rewrites the URLs stored in its database. The folder and database keep their names.
 - **Files / Editor**: show the site in Finder, or open it in VS Code, Cursor, VSCodium, Zed or
@@ -62,57 +174,59 @@ until they're built.
 
 ### Folders
 
-Folders group sites in the sidebar, like groups in Local. They're only labels: nothing on disk
-moves, and a site's address, files and database stay the same.
+Folders group sites in the sidebar. They're only labels: nothing on disk moves, and a site's
+address, files and database stay the same.
 
 - **New folder**: the folder button next to "Sites" in the sidebar, or right-click a folder.
-- **Move a site**: drag it onto a folder, or right-click it → Move to Folder, or pick a folder on the
-  site's Overview. Drag it onto the list (or the "Drop here to take it out of its folder" strip) to take
-  it out again.
+- **Move a site**: drag it onto a folder, right-click it → Move to Folder, or pick a folder on the
+  site's Overview. Drag it onto the list (or the "Drop here to take it out of its folder" strip) to
+  take it out again.
 - **Reorder**: drag a folder onto another folder to take its place. Click a folder to collapse or
   expand it. A green dot by a folder's count means some of its sites are running.
 - **Rename**: double-click the folder name, or right-click → Rename. Enter saves, Escape cancels.
-- **Right-click a folder** to start or stop all its sites at once, or delete it. Deleting a folder
-  keeps its sites (they just leave the folder) and asks first if it isn't empty.
+- **Right-click a folder** to start or stop all its sites at once, or to delete it. Deleting a
+  folder keeps its sites (they just leave the folder) and asks first if it isn't empty.
 - Clones land in the same folder as the site they came from, and **Migrate from Local** puts each
   site in a folder named after its group in Local (sites in Local's default group stay unfiled).
 
-Folders are stored in `folders.json`, and each site's folder in `sites.json`.
-
 ### Addresses and ports
 
-Sites live at `http://<name>.localhost`. macOS and every browser resolve `*.localhost` to this Mac
+Sites live at `http://<name>.localhost`. macOS and every browser resolve `*.localhost` to your Mac
 on their own, so nothing is written to `/etc/hosts` and no password is needed.
 
 By default WP Dock's router uses the standard web ports, 80 and 443, so addresses have no port.
 Only one app can use those ports at a time, and Local's router uses them too, so **quit Local while
-WP Dock runs**. If the ports are taken, the sidebar says which app has them, with **Retry** and
-**Change ports…** buttons. WP Dock never stops or reconfigures that app.
+WP Dock runs**, or switch WP Dock to other ports. If the ports are taken, the sidebar says which
+app has them, with **Retry** and **Change ports…** buttons. WP Dock never stops or reconfigures that
+app.
+
+![Settings with the web port choices and the AI tools section](docs/screenshots/settings.png)
 
 **Settings** (bottom of the sidebar) → **Web ports** has three choices:
 
-- **Standard** (80 and 443): `http://<name>.localhost`.
-- **Alternate** (8880 and 8443): `http://<name>.localhost:8880`, to run next to Local.
-- **Custom**: any two ports from 1024 to 65535, for when another app already has 8880 or 8443.
-  WP Dock refuses ports browsers won't open (such as 6000 or 10080), its own internal ports, and the
-  range its sites use (19099 to 21099 by default).
+| Choice | Ports | Addresses look like |
+| --- | --- | --- |
+| **Standard** | 80 and 443 | `http://<name>.localhost` |
+| **Alternate** | 8880 and 8443 | `http://<name>.localhost:8880`, to run next to Local |
+| **Custom** | any two from 1024 to 65535 | `http://<name>.localhost:<port>` |
 
-Before switching, WP Dock checks the new ports are free and names the app holding one if not.
-Switching restarts the router and any running sites. Each site's stored URLs are updated the next
-time it starts.
+WP Dock refuses ports browsers won't open (such as 6000 or 10080), its own internal ports, and the
+range its sites use (19099 to 21099 by default). Before switching, it checks the new ports are free
+and names the app holding one if not. Switching restarts the router and any running sites, and each
+site's stored URLs are updated the next time it starts.
 
 WP Dock's internal ports (the router's admin API on 2099, Mailpit on 11025 and 18025, Adminer just
-below the sites' range) never need changing: if another app has one, WP Dock quietly takes the next
-free port for that run.
+below the sites' range) never need changing: if another app has one, WP Dock takes the next free
+port for that run.
 
-macOS only lets an app open ports below 1024 on all network interfaces, not just on this Mac, so
-on 80/443 the router turns away (403) any request that doesn't come from this Mac. On 8880/8443
+macOS only lets an app open ports below 1024 on all network interfaces, not just on your Mac, so on
+80 and 443 the router turns away (403) any request that doesn't come from your Mac. On other ports
 it listens on 127.0.0.1 and ::1 only. If the macOS firewall is on, it may ask once whether `caddy`
-may accept incoming connections. Either answer works, because only this Mac is served.
+may accept incoming connections. Either answer works, because only your Mac is served.
 
-### Environment (like Local's site settings)
+### Environment
 
-The **Overview** tab has an Environment panel. Change any of these and press Apply:
+The **Overview** tab has an Environment panel. Change any of these and press **Apply**:
 
 - **Web server**: nginx, Apache or Caddy. WP Dock writes the config and restarts the site. For
   Apache it also adds WordPress's standard `.htaccess` if the site has none.
@@ -129,15 +243,15 @@ The **Overview** tab has an Environment panel. Change any of these and press App
   are needed. Available for PHP 8.1 to 8.5 (the static PHP 8.0 build can't load extensions).
 
 The **PHP limits** panel sets `upload_max_filesize`, `post_max_size`, `memory_limit` and
-`max_execution_time` per site (defaults: 1024M uploads, 512M memory).
+`max_execution_time` per site (defaults: 1024M uploads, 512M memory, 300 seconds).
 
 ### Migrate from Local
 
-**From Local** in the sidebar lists the sites in Local (read from
+**From Local** in the sidebar lists your sites in Local (read from
 `~/Library/Application Support/Local/sites.json`). **Migrate** copies one into WP Dock with the same
 PHP version, MySQL version and web server where they're available, a fresh `<name>.localhost`
-address, and the same admin user for one-click login. Nothing in Local is changed, and Local can keep
-running, so you can try a site in WP Dock before you stop using Local.
+address, and the same admin user for one-click login. Nothing in Local is changed, and Local can
+keep running, so you can try a site in WP Dock before you stop using Local.
 
 - **Files** are copied with APFS clones, so even a large site copies almost instantly and takes no
   extra disk space until files change.
@@ -146,8 +260,8 @@ running, so you can try a site in WP Dock before you stop using Local.
   with its own MySQL (Local's copy is never opened). Failing both, it imports `app/sql/local.sql`.
 - **URLs** are rewritten from `http(s)://<site>.local` to the new address with WP-CLI's
   serialization-safe `search-replace`.
-- **Limits**: multisite isn't supported yet.
-  Sites on PHP 7.x move to PHP 8.0, with a warning in the list first.
+- **Limits**: multisite isn't supported yet. Sites on PHP 7.x move to PHP 8.0, with a warning in the
+  list first.
 
 ### Import, export, backups and clones
 
@@ -162,34 +276,35 @@ running, so you can try a site in WP Dock before you stop using Local.
   `~/Library/Application Support/WP Dock/backups/<site>/`. **Restore…** asks first, then puts the
   files and database back exactly as they were.
 - **Clone** (Overview → Clone): a copy of the site under a new name, with its own database server
-  and URL.
+  and address.
 
-### Logs
+### Logs and debugging
 
 The **Logs** tab shows the last 256 KB of the PHP error log, WordPress's `debug.log`, the web
 server's error log, PHP-FPM's log and MySQL's error log, refreshing every few seconds. The
-**WP_DEBUG** switch turns `WP_DEBUG` on with `WP_DEBUG_LOG` and without `WP_DEBUG_DISPLAY`, so
-notices land in `debug.log` instead of on the page.
+**WP_DEBUG** switch turns on `WP_DEBUG` with `WP_DEBUG_LOG` and without `WP_DEBUG_DISPLAY`, so
+notices land in `debug.log` instead of on the page. For step debugging, turn on **Xdebug** in the
+[Environment](#environment) panel.
 
 ### One-click login
 
-WP Dock writes a random, single-use token to `<site>/conf/.login-token` (outside the web root, valid
-for 60 seconds) and opens `/?wpdock_login=<token>`. A small must-use plugin,
+WP Dock writes a random, single-use token to `<site>/conf/.login-token` (outside the web root,
+valid for 60 seconds) and opens `/?wpdock_login=<token>`. A small must-use plugin,
 `wp-content/mu-plugins/wpdock-login.php`, checks the token, deletes it, and logs you in as the
-site's admin. Exports leave it out. It does nothing without a token file anyway.
+site's admin. Exports leave it out, and it does nothing without a token file anyway.
 
 ### Mail and database
 
-Every email PHP sends goes to Mailpit ("Open mail inbox" in the sidebar). The **Database** tab has
-the connection details (user `root`, password `root`, 127.0.0.1 and the site's own port) and opens
-Adminer already signed in.
+Every email PHP sends goes to Mailpit (**Open mail inbox** in the sidebar), so nothing reaches real
+inboxes. The **Database** tab has the connection details (user `root`, password `root`, host
+127.0.0.1 and the site's own port) for any MySQL client, and opens Adminer already signed in.
 
 ## AI tools (Claude)
 
 WP Dock has a built-in [MCP](https://modelcontextprotocol.io) connector, so Claude Desktop, Claude
 Code or any other MCP app can work on your local sites: "start client-one and list its plugins",
 "why is the checkout page white-screening?", "make a new site called demo in the Clients folder on
-PHP 8.4". No API key is involved; the AI app talks to WP Dock on this Mac only.
+PHP 8.4". No API key is involved; the AI app talks to WP Dock on your Mac only.
 
 ### Connect it
 
@@ -197,9 +312,9 @@ Open **Settings** (bottom of the sidebar) → **AI tools**:
 
 - **Claude Desktop**: press **Connect**. WP Dock adds a `wp-dock` entry to
   `~/Library/Application Support/Claude/claude_desktop_config.json`, keeping everything else in the
-  file, and saves the previous file next to it as `claude_desktop_config.json.wpdock-backup`. It never
-  overwrites a file it can't read. Restart Claude Desktop afterwards. If you move WP Dock to another
-  folder, the button changes to **Update**.
+  file, and saves the previous file next to it as `claude_desktop_config.json.wpdock-backup`. It
+  never overwrites a file it can't read. Restart Claude Desktop afterwards. If you move WP Dock to
+  another folder, the button changes to **Update**.
 - **Claude Code**: copy the `claude mcp add wp-dock …` command shown there and run it once in
   Terminal.
 
@@ -227,7 +342,7 @@ Claude can also read and edit a site's files directly with its own tools, using 
 
 ### Safety
 
-- **Only this Mac, only you.** WP Dock listens on a Unix socket,
+- **Your Mac only, your user only.** WP Dock listens on a Unix socket,
   `~/Library/Application Support/WP Dock/run/control.sock`, readable by your user only. There's no
   network port.
 - **No deleting sites.** There's no tool for it, and `run_wp_cli` won't take `--path`, `--ssh` or
@@ -238,22 +353,86 @@ Claude can also read and edit a site's files directly with its own tools, using 
   that slips past the check can't write.
 - **Logged.** Every request is written to `~/Library/Application Support/WP Dock/logs/mcp.log`
   with the app that sent it, the arguments and the result. **Show the activity log** opens it.
-- **Off switch.** Turning off **Allow AI tools** closes the socket at once; Claude then gets "AI tools
-  are turned off in WP Dock" instead of a result.
+- **Off switch.** Turning off **Allow AI tools** closes the socket at once; Claude then gets "AI
+  tools are turned off in WP Dock" instead of a result.
 
 ## HTTPS
 
 Caddy serves HTTPS with its own local certificate authority, named "WP Dock Local CA". Until macOS
 trusts it, browsers show a certificate warning on `https://` sites. **Trust certificate…** (on any
 HTTPS site's Overview) adds that CA to your login keychain as trusted for SSL, after a confirmation
-and your macOS password. Only this Mac is affected, and only WP Dock holds the CA's private key.
+and your macOS password. Only your Mac is affected, and only WP Dock holds the CA's private key.
 
-To undo it: open Keychain Access → login → Certificates, and delete "WP Dock Local CA - … ECC Root",
+To undo it, open Keychain Access → login → Certificates and delete "WP Dock Local CA - … ECC Root",
 or run:
 
 ```bash
 security delete-certificate -c "WP Dock Local CA" ~/Library/Keychains/login.keychain-db
 ```
+
+## Troubleshooting
+
+**macOS says WP Dock can't be opened, or that Apple couldn't verify it.**
+Releases aren't notarized yet. Use **Open Anyway** in System Settings → Privacy & Security, as in
+[Download and install](#download-and-install).
+
+**The sidebar says the router isn't running because port 80 (or 443) is in use.**
+Another app has the web ports, usually Local. Quit it and click **Retry**, or click
+**Change ports…** and pick Alternate or Custom ports.
+
+**A site won't start.**
+The progress card on the site's page shows the step that failed. Then open the site's **Logs** tab
+and check the MySQL and PHP-FPM logs. You don't need to free a site's own ports: if another app has
+taken one, WP Dock picks a new one when the site starts.
+
+**The browser shows a certificate warning on an `https://` site.**
+Press **Trust certificate…** on the site's Overview once (see [HTTPS](#https)), then reload.
+
+**A site redirects to an old address.**
+WP Dock rewrites stored `*.localhost` URLs each time a site starts. If you set `home` or `siteurl`
+to something else yourself, or a plugin caches it, update it with WP-CLI in the **Site shell**:
+`wp search-replace 'https://old.example' 'http://mysite.localhost'`.
+
+**An Apache site shows a 500 error.**
+PHP runs as PHP-FPM, not `mod_php`, so `php_value` and `php_flag` lines in `.htaccess` cause a 500
+error, as on most production hosts that use FPM. Remove them and use the PHP limits panel or a
+`.user.ini` file in the site's `public/` folder instead.
+
+**Emails from WordPress don't arrive.**
+That's on purpose: every email goes to Mailpit. Click **Open mail inbox** in the sidebar to read
+them.
+
+**macOS asks whether `caddy` may accept incoming connections.**
+That's the macOS firewall. Either answer works, because WP Dock only serves your Mac.
+
+**Something else.**
+**Help → Show WP Dock Data in Finder** opens WP Dock's data folder; the router, mail and AI tool
+logs are in its `logs` folder. Please [open an issue](https://github.com/wpankit/WP-Dock/issues/new/choose)
+(or use **Help → Report an Issue…**) with what you did, what happened and the relevant log lines.
+
+## FAQ
+
+**Is WP Dock free?**
+Yes. It's open source under the GNU GPL, version 2 or later, the same license as WordPress.
+
+**Do I need Docker, Homebrew or Xcode?**
+No. Everything WP Dock runs is inside the app. Xcode's command line tools are only needed to
+[build WP Dock from source](#build-from-source).
+
+**Does it work on Intel Macs, Windows or Linux?**
+Not yet. WP Dock is for Apple silicon Macs on macOS 14 or later.
+
+**Can I run it next to Local?**
+Yes. Choose **Alternate ports** (8880 and 8443) in Settings, and Local keeps ports 80 and 443.
+
+**Does it support multisite?**
+Not yet. See the [roadmap](#roadmap).
+
+**Will my sites survive an update or a reinstall?**
+Yes. Sites, databases and settings are stored outside the app (see [Where things live](#where-things-live)).
+
+**Can other devices on my network open my sites?**
+No. WP Dock only serves your own Mac.
 
 ## How it works
 
@@ -267,169 +446,119 @@ Electron main process (src/main)
  ├─ per running site, each on its own 127.0.0.1 ports from 19100 up:
  │    MySQL (own data folder) · PHP-FPM (own php.ini) · nginx or httpd (own config)
  ├─ PHP-FPM pool for Adminer on 127.0.0.1:19099
- └─ Mailpit: SMTP 127.0.0.1:11025, inbox http://127.0.0.1:18025
+ ├─ Mailpit: SMTP 127.0.0.1:11025, inbox http://127.0.0.1:18025
+ └─ control socket for the AI tools (run/control.sock)
 ```
 
-- **Addresses**: see [Addresses and ports](#addresses-and-ports). When the ports or a site's address
-  change, WP Dock compares WordPress's stored `home` URL with the address it expects each time the
-  site starts, and rewrites it (serialization-safe) if it's an out-of-date `*.localhost` address.
-  A URL you set to anything else is left alone.
+- **Addresses**: when the ports or a site's address change, WP Dock compares WordPress's stored
+  `home` URL with the address it expects each time the site starts, and rewrites it
+  (serialization-safe) if it's an out-of-date `*.localhost` address. A URL you set to anything else
+  is left alone.
 - **Behind the router**, PHP still sees the real scheme and client address: nginx and Apache trust
   the router's `X-Forwarded-*` headers from 127.0.0.1 only, and a `php.ini` `auto_prepend_file`
   sets `$_SERVER['HTTPS']` for HTTPS requests, so `is_ssl()` and redirects behave.
 - **Process safety**: every server binds to 127.0.0.1 only and runs in its own process group, so
   stopping a site also stops the workers nginx, httpd and PHP-FPM fork. Pid files in `run/` let WP
-  Dock clean up after a crash; it only kills process groups whose command line points into its own
+  Dock clean up after a crash; it only stops process groups whose command line points into its own
   folders, so Local, Homebrew services and anything else are never touched. Quitting the app stops
   every server cleanly.
-
-### Apache notes
-
-PHP runs as PHP-FPM, not as `mod_php`, so `php_value` and `php_flag` lines in `.htaccess` cause a
-500 error on Apache sites (as on most production hosts that use FPM). Use the PHP limits panel or a
-`.user.ini` file in the site's `public/` folder instead. `mod_rewrite`, `mod_headers`,
-`mod_expires`, `mod_deflate` and access rules (`Require`, `Order`/`Allow`/`Deny`) all work.
+- **Apache**: `mod_rewrite`, `mod_headers`, `mod_expires`, `mod_deflate` and access rules
+  (`Require`, `Order`/`Allow`/`Deny`) all work. PHP runs as PHP-FPM, so use `.user.ini` rather than
+  `php_value` in `.htaccess`.
 
 ### Where things live
 
 | What | Where |
 | --- | --- |
 | Sites | `~/WP Dock Sites/<site>/` (`public/` is the WordPress root, plus `conf/` and `logs/`) |
-| App data (sites.json, settings.json) | `~/Library/Application Support/WP Dock/` |
+| App data (`sites.json`, `settings.json`, `folders.json`) | `~/Library/Application Support/WP Dock/` |
 | MySQL data | `~/Library/Application Support/WP Dock/mysql/<site>/` |
 | Backups | `~/Library/Application Support/WP Dock/backups/<site>/` |
 | Downloaded PHP and MySQL versions | `~/Library/Application Support/WP Dock/services/` |
-| Folders | `~/Library/Application Support/WP Dock/folders.json` |
-| Router, Mailpit and AI-tool logs | `~/Library/Application Support/WP Dock/logs/` |
+| Router, Mailpit and AI tool logs | `~/Library/Application Support/WP Dock/logs/` |
 | Site logs (PHP, FPM, web server, MySQL) | `~/WP Dock Sites/<site>/logs/` |
 
 `settings.json` holds the sites folder, the ports (`http`, `https`, `caddyAdmin`, `mailpitSmtp`,
-`mailpitUi`, `siteBase`) and `aiAccess`. Use Settings in the app for the web ports and AI tools.
-The internal ports are only starting points (see [Addresses and ports](#addresses-and-ports));
-edit them, or `siteBase`, in the file with the app closed if you ever need to.
+`mailpitUi`, `siteBase`) and `aiAccess`. Use Settings in the app for the web ports and AI tools. The
+internal ports are only starting points (see [Addresses and ports](#addresses-and-ports)); edit
+them, or `siteBase`, in the file with the app closed if you ever need to.
 
-## The bundled binaries
+## Privacy
 
-Binaries are never committed: `vendor/` is gitignored and filled by three scripts.
+WP Dock has no accounts, no analytics and no telemetry. It only goes online to:
 
-`npm run fetch-binaries` reads pinned versions from `scripts/binaries.json` and downloads:
+- check the list of WordPress versions (`api.wordpress.org`) and download WordPress itself, through
+  WP-CLI, when you create or import a site;
+- download a PHP version (`dl.static-php.dev`) or MySQL version (`cdn.mysql.com`) the first time a
+  site needs one that isn't bundled.
 
-| Component | Source | Verified |
-| --- | --- | --- |
-| PHP (cli + fpm) | `dl.static-php.dev` "bulk" macOS aarch64 builds | no published checksum |
-| MySQL | `cdn.mysql.com` macOS arm64 tarball (falls back to the archive URL once a release ages out) | no published checksum (Oracle lists MD5s on its download page only) |
-| Caddy | GitHub release `caddy_<v>_mac_arm64.tar.gz` | SHA-512 from the release's checksums file |
-| Mailpit | GitHub release `mailpit-darwin-arm64.tar.gz` | no published checksum |
-| WP-CLI | GitHub release phar | SHA-512 from the release |
-| Adminer | GitHub release `adminer-<v>-mysql-en.php` | no published checksum |
+Your sites, databases and logs stay on your Mac. The AI tools only work through a local socket, and
+only when you've connected an AI app yourself.
 
-The app's on-demand downloads check an optional top-level `sha256` map in `binaries.json`
-(file name → hash) when you fill it in.
+## Build from source
 
-Only the versions in `bundled` (PHP 8.3, MySQL 8.4) go into `vendor/`; the others listed in
-`versions` are what the app offers to download on demand, from the same URLs. Each download is
-unpacked into a temp folder and swapped into place only once complete.
+You need Node.js 20.19+ or 22.12+ (the repo's `.nvmrc` pins 24) and Xcode Command Line Tools
+(`xcode-select --install`), which are used to compile nginx, Apache and Xdebug.
 
 ```bash
-npm run fetch-binaries -- --force        # re-download everything
-npm run fetch-binaries -- php caddy      # only some components
+git clone https://github.com/wpankit/WP-Dock.git
+cd WP-Dock
+nvm use
+npm install
+npm run vendor   # downloads PHP, MySQL, Caddy, Mailpit, WP-CLI, Adminer; builds nginx, Apache, Xdebug
+npm run dev      # starts the app in development mode
 ```
 
-`npm run build-webservers` (`scripts/build-webservers.sh`) compiles nginx 1.30 and Apache httpd
-2.4.71 from checksum-verified source tarballs into self-contained arm64 binaries that link only
-macOS system libraries. `npm run build-xdebug` (`scripts/build-xdebug.sh`) builds Xdebug 3.5.3 for
-each PHP version against PHP's own headers and load-tests every build under the CLI and FPM before
-installing it. Both skip anything already up to date; pass `--force` to rebuild or `--clean` to
-remove their scratch folders.
+`npm run vendor` takes about 10 minutes the first time. Binaries go into the gitignored `vendor/`
+folder and are never committed. The app runs without nginx, Apache or Xdebug: those options are just
+greyed out until they're built.
 
-## Building the app
+To package the app as a DMG (`npm run dist:unsigned`, or `npm run dist` with a Developer ID), and for
+how the bundled binaries are fetched, verified and signed, see
+**[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**.
 
-```bash
-npm run dist            # signed DMG (+ notarized when the Apple variables below are set)
-npm run dist:unsigned   # ad-hoc signed, for trying the packaged app on this Mac only
-```
+## Roadmap
 
-Both write `dist/WP-Dock-<version>-arm64.dmg` (Apple Silicon, macOS 14+), with everything in
-`vendor/` inside the app. Run `npm run vendor` first.
-
-To give the DMG to friends without Gatekeeper warnings, sign it with a **Developer ID Application**
-certificate and notarize it:
-
-1. Join the Apple Developer Program, create a "Developer ID Application" certificate, and install it
-   in your login keychain (Xcode → Settings → Accounts → Manage Certificates does this).
-2. Create an app-specific password at appleid.apple.com.
-3. Build:
-
-   ```bash
-   export CSC_NAME="Developer ID Application: Your Name (TEAMID)"
-   export APPLE_ID="you@example.com"
-   export APPLE_APP_SPECIFIC_PASSWORD="xxxx-xxxx-xxxx-xxxx"
-   export APPLE_TEAM_ID="TEAMID"
-   npm run dist
-   ```
-
-   Instead of the Apple ID variables you can use an App Store Connect API key (`APPLE_API_KEY`,
-   `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) or a `notarytool` keychain profile
-   (`APPLE_KEYCHAIN_PROFILE`). On a build machine, `CSC_LINK` (a `.p12`) and `CSC_KEY_PASSWORD`
-   replace `CSC_NAME`.
-
-`out/main/mcp.js` (the MCP connector) and the shared `out/main/chunks/` are unpacked from the
-asar archive (`asarUnpack` in `electron-builder.yml`), because Claude runs that script with the
-app's binary in Node mode, which can't read inside `app.asar`.
-
-electron-builder signs every executable and library in the app, the bundled servers included, with
-the hardened runtime and the entitlements in `build/` (JIT for V8 and PHP's PCRE/OPcache JIT, and
-library validation off so `php` can load `xdebug.so`). It then submits the app to Apple's notary
-service and staples the ticket. Packaging settings live in `electron-builder.yml`; the app icon is
-rendered from `build/icon.svg` by `npm run icon`.
-
-A DMG built with `dist:unsigned` is for testing on the Mac that built it. It runs with the same
-hardened runtime and entitlements as a release build, so it catches signing problems before you
-have a certificate. On other Macs, Gatekeeper blocks it unless the user allows it under System
-Settings → Privacy & Security.
-
-## Project layout
-
-```
-scripts/              fetch-binaries.mjs + binaries.json, build-webservers.sh, build-xdebug.sh, make-icon.mjs
-build/                entitlements, icon.svg (packaging inputs)
-resources/            THIRD_PARTY_NOTICES.md (shipped in the app)
-src/main/             Electron main process
-  sites.ts            SiteManager: create / import / start / stop / change / delete, state for the UI
-  catalog.ts          PHP and MySQL versions: bundled, installed, downloaded on demand
-  local-migration.ts  migrate sites from Local
-  site-ops.ts         export, backups, restore, clone
-  importer.ts         zip + SQL import, wp-config and URL rewriting
-  https.ts            check and trust the local CA
-  tasks.ts            progress logs shown in the UI
-  services/           mysql.ts, php.ts (php.ini, FPM, WP-CLI), webserver.ts (nginx, Apache),
-                      caddy.ts (router admin API), mailpit.ts
-  site-shell.ts       per-site Terminal with the right PHP and WP-CLI
-  wp-assets.ts        the one-click-login mu-plugin
-  control.ts          the AI tools: Unix-socket server the MCP connector talks to, Claude setup
-src/mcp/server.ts     the MCP connector (stdio JSON-RPC), built to out/main/mcp.js
-src/preload/          the typed `window.wpdock` bridge (contextIsolation + sandbox)
-src/renderer/         React UI
-src/shared/types.ts   types shared by all three
-src/shared/ports.ts   web-port presets and checks, shared by the UI and the main process
-```
-
-Scripts: `npm run dev`, `npm run build`, `npm run typecheck`, `npm run format`, plus the
-binary and packaging scripts above.
-
-## Not done yet
-
+- Signed and notarized releases (no "Open Anyway" step)
 - Auto-update
-- Multisite (subdomain and subdirectory) and migrating multisite sites from Local
-- Intel (x86_64) Macs
+- Multisite (subdomain and subdirectory), including migrating multisite sites from Local
 - All-in-One WP Migration `.wpress` imports
+- Intel (x86_64) Macs
 - Xdebug for PHP 8.0 (needs a non-stripped static PHP 8.0 build)
 
-## Licenses
+Ideas and votes are welcome in [issues](https://github.com/wpankit/WP-Dock/issues).
 
-WP Dock's own code is unlicensed (private). The packaged app includes PHP (PHP License), MySQL
-Community Server (GPLv2 with the Universal FOSS Exception), Caddy (Apache 2.0), Mailpit (MIT),
-nginx (BSD-2-Clause), Apache httpd (Apache 2.0), Xdebug (Xdebug License), WP-CLI (MIT) and Adminer
-(Apache 2.0 / GPLv2), all unmodified. `resources/THIRD_PARTY_NOTICES.md` lists them with their
-source code locations and ships inside the app (Help → Third-Party Licenses). When you share the
-DMG, that file is how you meet the licenses' notice and source-offer requirements.
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
+first; it covers setting up the project, running a second copy of WP Dock next to your installed one,
+and what to check before opening a pull request. Everyone taking part is expected to follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
+Found a security problem? Please report it privately, as described in [SECURITY.md](SECURITY.md),
+rather than in a public issue.
+
+## License
+
+WP Dock is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, either version 2 of the
+License, or (at your option) any later version. See [LICENSE](LICENSE).
+
+The app bundles PHP (PHP License), MySQL Community Server (GPLv2 with the Universal FOSS Exception),
+Caddy (Apache 2.0), Mailpit (MIT), nginx (BSD-2-Clause), Apache httpd (Apache 2.0), Xdebug (Xdebug
+License), WP-CLI (MIT) and Adminer (Apache 2.0 / GPLv2), all unmodified and each under its own
+license. [THIRD_PARTY_NOTICES.md](resources/THIRD_PARTY_NOTICES.md) lists them with their source
+code locations, and ships inside the app (**Help → Third-Party Licenses**).
+
+## Acknowledgements
+
+WP Dock stands on the work of [static-php-cli](https://github.com/crazywhalecc/static-php-cli),
+[Caddy](https://caddyserver.com), [Mailpit](https://mailpit.axllent.org),
+[WP-CLI](https://wp-cli.org), [Adminer](https://www.adminer.org), [Xdebug](https://xdebug.org),
+[nginx](https://nginx.org), the [Apache HTTP Server](https://httpd.apache.org),
+[MySQL](https://www.mysql.com) and [Electron](https://www.electronjs.org). The open-source
+[WordPress Studio](https://github.com/Automattic/studio) was a helpful reference.
+
+WordPress is a trademark of the WordPress Foundation. Local is a product of WP Engine. WP Dock is an
+independent project and isn't affiliated with or endorsed by the WordPress Foundation, Automattic or
+WP Engine.

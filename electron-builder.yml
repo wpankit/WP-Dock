@@ -39,6 +39,8 @@ extraResources:
       - '!**/*.dSYM/**'
   - from: resources/THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
+  - from: LICENSE
+    to: LICENSE.txt
 
 mac:
   target:

@@ -19,6 +19,8 @@ import { SiteManager, slugify } from './sites'
 import { saveSettings } from './store'
 import { run } from './util/proc'
 
+const REPO_URL = 'https://github.com/wpankit/WP-Dock'
+
 // Development only: run a second, separate copy (its own sites, settings and ports) next to an installed one.
 if (!app.isPackaged && process.env.WPDOCK_DATA_DIR) app.setPath('userData', path.resolve(process.env.WPDOCK_DATA_DIR))
 if (!app.requestSingleInstanceLock()) app.exit(0)
@@ -63,7 +65,8 @@ function buildMenu() {
     applicationName: 'WP Dock',
     applicationVersion: app.getVersion(),
     copyright: 'Copyright © 2026 WP Dock contributors',
-    credits: 'Local WordPress sites with PHP, MySQL, Caddy, nginx and Apache.\nBundled open-source software: Help → Third-Party Licenses.',
+    credits:
+      'Local WordPress sites with PHP, MySQL, Caddy, nginx and Apache.\nFree software under the GNU GPL, version 2 or later.\nBundled open-source software: Help → Third-Party Licenses.',
   })
   const notices = app.isPackaged
     ? path.join(process.resourcesPath, 'THIRD_PARTY_NOTICES.md')
@@ -90,6 +93,9 @@ function buildMenu() {
     {
       role: 'help',
       submenu: [
+        { label: 'WP Dock on GitHub', click: () => void shell.openExternal(REPO_URL) },
+        { label: 'Report an Issue…', click: () => void shell.openExternal(`${REPO_URL}/issues/new/choose`) },
+        { type: 'separator' },
         { label: 'Third-Party Licenses', click: () => void shell.openPath(notices) },
         { label: 'Show WP Dock Data in Finder', click: () => void shell.openPath(dataDir()) },
       ],

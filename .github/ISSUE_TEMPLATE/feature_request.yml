@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest an idea or an improvement for WP Dock.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Please check the [roadmap](https://github.com/wpankit/WP-Dock#roadmap) and [existing issues](https://github.com/wpankit/WP-Dock/issues) first; a thumbs-up on an existing request helps too.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the problem or the workflow, not just the solution. "I keep having to…" is a great start.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like WP Dock to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: How do you handle it today?
+      description: Workarounds, or how other tools (Local, Studio, MAMP…) do it.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to help build this.

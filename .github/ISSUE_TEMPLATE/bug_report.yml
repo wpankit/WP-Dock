@@ -1,0 +1,81 @@
+name: Bug report
+description: Something in WP Dock doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please [search the existing issues](https://github.com/wpankit/WP-Dock/issues) first.
+        **Security problems:** please don't post them here; [report them privately](https://github.com/wpankit/WP-Dock/security/advisories/new) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? Include any error message WP Dock showed.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a site with nginx, PHP 8.3 and MySQL 8.4
+        2. Turn on HTTPS
+        3. Open WP Admin
+        4. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: WP Dock version
+      description: WP Dock → About WP Dock.
+      placeholder: '0.1.0'
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 15.4, MacBook Air M2
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Creating or deleting sites
+        - Starting or stopping sites
+        - Addresses, ports or the router
+        - HTTPS
+        - Changing PHP, MySQL or the web server
+        - Migrating from Local
+        - Import, export, backups or clones
+        - Xdebug, logs or WP_DEBUG
+        - Mail (Mailpit) or database (Adminer)
+        - AI tools (Claude / MCP)
+        - Folders or the sidebar
+        - Installing or opening the app
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: site
+    attributes:
+      label: Site environment (if a site is involved)
+      description: Web server, PHP version, MySQL version, and whether HTTPS or Xdebug is on.
+      placeholder: Apache, PHP 8.2, MySQL 8.4, HTTPS on
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: |
+        From the site's **Logs** tab, or from the `logs` folder in **Help → Show WP Dock Data in Finder** (router, mail and AI tool logs).
+        Remove anything private before pasting.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, other apps using ports 80/443 (such as Local), or anything that might help.

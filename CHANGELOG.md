@@ -19,6 +19,10 @@ All notable changes to WP Dock are listed here. The format is based on
 - **Migrate several sites from Local at once**: tick them (or Select all) and they're copied one
   after another.
 - **New folder…** in the site's Overview folder picker, which makes the folder and files the site.
+- **PHP 7.4** (with Xdebug 3.1) and **MySQL 5.7** for older sites, downloaded the first time a site
+  needs them. WP Dock builds both from source for Apple silicon. Sites migrated from Local on PHP
+  7.4 or MySQL 5.7 now keep those versions instead of moving to PHP 8.0 and MySQL 8.0.
+- Switching a site down to MySQL 5.7 rewrites MySQL 8's `utf8mb4_0900_*` collations in the dump.
 - **Plugins tab**: every plugin and theme with its version, status and available update; update one
   or all with a backup first, and activate or deactivate them. The number of updates waiting shows in
   the site's header and on the tab, and is checked again after a site starts (at most every six

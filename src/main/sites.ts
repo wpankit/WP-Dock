@@ -31,6 +31,7 @@ import {
   type RuntimeKind,
 } from './catalog'
 import { importDump, importSiteFiles, rewriteSiteUrl, tablePrefix, updateDbHost, wpVersionOf } from './importer'
+import { adminerIndexPhp } from './adminer'
 import { bin, dataPath, hasApache, hasNginx, mysqlPaths, sitePaths, vendorDir } from './paths'
 import { webPortsProblem } from '../shared/ports'
 import { CaddyService, portHolder } from './services/caddy'
@@ -1144,31 +1145,7 @@ export class SiteManager {
         xdebug: false,
       })
       writeFpmConf(toolsPath, port)
-      writeFileSync(
-        path.join(p.public, 'index.php'),
-        `<?php
-// WP Dock wrapper around Adminer: signs in to a site's local MySQL server (127.0.0.1 only) automatically.
-namespace {
-  function adminer_object() {
-    class WPDockAdminer extends \\Adminer\\Adminer {
-      function name() { return 'WP Dock'; }
-      function login($login, $password) { return true; }
-      function verifyLoginToken() { return false; }
-    }
-    return new WPDockAdminer();
-  }
-  $wpdock_port = isset( $_GET['wpdock_port'] ) ? (int) $_GET['wpdock_port'] : 0;
-  if ( $wpdock_port > 0 && $wpdock_port < 65536 && empty( $_POST ) ) {
-    $_POST['auth'] = array(
-      'driver' => 'server', 'server' => '127.0.0.1:' . $wpdock_port,
-      'username' => ${JSON.stringify(MYSQL_USER)}, 'password' => ${JSON.stringify(MYSQL_PASSWORD)},
-      'db' => isset( $_GET['db'] ) ? (string) $_GET['db'] : '', 'permanent' => 1,
-    );
-  }
-  include ${JSON.stringify(bin.adminer())};
-}
-`,
-      )
+      writeFileSync(path.join(p.public, 'index.php'), adminerIndexPhp(bin.adminer(), MYSQL_USER, MYSQL_PASSWORD))
       const fpm = new PhpFpm('adminer', toolsPath, php, this.runDir)
       fpm.start()
       await waitForPort(port, 10000, () => fpm.proc.running)

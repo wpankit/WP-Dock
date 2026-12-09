@@ -6,6 +6,11 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **Adminer** opens again. It used to fail with "too many redirects" (`ERR_TOO_MANY_REDIRECTS`), because
+  every page signed in again and redirected to itself.
+
 ### Security
 
 - The packaging tools now use minimatch 11.0.8 or later (an npm `overrides` entry), which fixes two

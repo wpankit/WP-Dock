@@ -7,6 +7,7 @@ import { ImportDialog } from './components/ImportDialog'
 import { LocalDialog } from './components/LocalDialog'
 import { CloneDialog } from './components/CloneDialog'
 import { SettingsDialog } from './components/SettingsDialog'
+import { BlueprintsDialog, SaveBlueprintDialog } from './components/BlueprintsDialog'
 import { Logo } from './components/Logo'
 import { errMsg } from './components/common'
 
@@ -15,7 +16,11 @@ export type Run = (label: string, fn: () => Promise<unknown>) => Promise<void>
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<'new' | 'import' | 'local' | 'clone' | 'settings' | null>(null)
+  const [dialog, setDialog] = useState<
+    'new' | 'import' | 'local' | 'clone' | 'settings' | 'blueprints' | 'save-blueprint' | null
+  >(null)
+  /** Blueprint the New site dialog opens with. */
+  const [newFrom, setNewFrom] = useState<string | undefined>()
   const [toast, setToast] = useState<string | null>(null)
 
   useEffect(() => {
@@ -80,23 +85,32 @@ export function App() {
         state={state}
         selected={selected}
         onSelect={setSelected}
-        onNew={() => setDialog('new')}
+        onNew={() => (setNewFrom(undefined), setDialog('new'))}
         onImport={() => setDialog('import')}
         onLocal={() => setDialog('local')}
         onSettings={() => setDialog('settings')}
+        onBlueprints={() => setDialog('blueprints')}
+        onSaveBlueprint={(id) => (setSelected(id), setDialog('save-blueprint'))}
         run={run}
       />
       <main className="main">
         <div className="drag" />
         {site ? (
-          <SiteDetail key={site.id} site={site} state={state} run={run} onClone={() => setDialog('clone')} />
+          <SiteDetail
+            key={site.id}
+            site={site}
+            state={state}
+            run={run}
+            onClone={() => setDialog('clone')}
+            onSaveBlueprint={() => setDialog('save-blueprint')}
+          />
         ) : (
           <div className="empty">
             <Logo size={64} />
             <h1>No sites yet</h1>
             <p>Create a fresh WordPress site, import one from a .zip, or bring your sites over from Local.</p>
             <div className="row">
-              <button className="btn primary" onClick={() => setDialog('new')}>
+              <button className="btn primary" onClick={() => (setNewFrom(undefined), setDialog('new'))}>
                 New site
               </button>
               <button className="btn" onClick={() => setDialog('import')}>
@@ -109,7 +123,26 @@ export function App() {
           </div>
         )}
       </main>
-      {dialog === 'new' && <NewSiteDialog state={state} onClose={() => setDialog(null)} onCreated={onCreated} />}
+      {dialog === 'new' && (
+        <NewSiteDialog
+          state={state}
+          blueprint={newFrom}
+          onClose={() => setDialog(null)}
+          onCreated={onCreated}
+          onManageBlueprints={() => setDialog('blueprints')}
+        />
+      )}
+      {dialog === 'blueprints' && (
+        <BlueprintsDialog
+          state={state}
+          run={run}
+          onClose={() => setDialog(null)}
+          onUse={(id) => (setNewFrom(id), setDialog('new'))}
+        />
+      )}
+      {dialog === 'save-blueprint' && site && (
+        <SaveBlueprintDialog site={site} state={state} run={run} onClose={() => setDialog(null)} />
+      )}
       {dialog === 'import' && <ImportDialog state={state} onClose={() => setDialog(null)} onCreated={onCreated} />}
       {dialog === 'settings' && <SettingsDialog state={state} onClose={() => setDialog(null)} />}
       {dialog === 'local' && <LocalDialog onClose={() => setDialog(null)} onCreated={onCreated} />}

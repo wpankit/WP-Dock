@@ -469,7 +469,7 @@ dd code {
 
 .grid2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -700,7 +700,8 @@ dd code {
 
 .grid3 {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* minmax(0, …): long option labels must not widen a column past the dialog. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -1409,4 +1410,220 @@ button.folder-head:hover {
   font-size: 11.5px;
   line-height: 1.5;
   padding: 8px 10px;
+}
+
+/* ---- folder picker, bulk migrate ---- */
+.dd-row .inline-input {
+  font-size: 13px;
+  padding: 3px 8px;
+  width: 170px;
+}
+
+.local-row > input[type='checkbox'],
+.local-all input[type='checkbox'] {
+  accent-color: var(--teal);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex: none;
+}
+
+.local-row .local-main {
+  flex: 1;
+}
+
+.local-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px 15px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.plain-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.env-chips .chip-update {
+  background: rgb(245 158 11 / 14%);
+  color: var(--amber);
+}
+
+/* ---- blueprints ---- */
+.modal {
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.field textarea {
+  font: inherit;
+  font-family: var(--mono, ui-monospace, Menlo, monospace);
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  resize: vertical;
+  min-height: 70px;
+}
+
+.field textarea:focus {
+  outline: 2px solid rgb(20 184 166 / 45%);
+  border-color: var(--teal);
+}
+
+.field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.field-head .link {
+  padding: 0;
+  font-weight: 500;
+}
+
+.bp-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: -6px 0 14px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.bp-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.bp-list {
+  max-height: 54vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.bp-group {
+  margin: 0;
+  padding: 8px 14px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  background: var(--code-bg);
+  border-top: 1px solid var(--border);
+}
+
+.bp-group:first-child {
+  border-top: 0;
+}
+
+.bp-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 11px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.bp-group + .bp-row {
+  border-top: 0;
+}
+
+.bp-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bp-main strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: none;
+}
+
+.bp-editor h3 {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.check-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+
+.check-row,
+.kind-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.check-row input,
+.kind-option input {
+  accent-color: var(--teal);
+  margin: 3px 0 0;
+  flex: none;
+}
+
+.check-row span,
+.kind-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 13px;
+}
+
+.check-row small,
+.kind-option small {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.kind-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.kind-option {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.kind-option.on {
+  border-color: var(--teal);
+  background: rgb(20 184 166 / 6%);
 }

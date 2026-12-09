@@ -3,12 +3,14 @@ import type { AppState, Backup, LogKind, PhpLimits, Site, SiteChanges, WebServer
 import type { Run } from '../App'
 import { Copyable, LogView, TaskCard, Toggle, errMsg, formatBytes, siteUrl } from './common'
 import { DomainDialog } from './DomainDialog'
+import { wpUpdateFor } from '../../../shared/wp-version'
 
 interface Props {
   site: Site
   state: AppState
   run: Run
   onClone(): void
+  onSaveBlueprint(): void
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -25,7 +27,23 @@ const WEB_LABEL: Record<WebServer, string> = { nginx: 'nginx', apache: 'Apache',
 
 type Tab = 'overview' | 'database' | 'logs' | 'backups'
 
-export function SiteDetail({ site, state, run, onClone }: Props) {
+/** The newest WordPress release (from wordpress.org, cached by the main process), once known. */
+function useLatestWordPress(): string | undefined {
+  const [latest, setLatest] = useState<string>()
+  useEffect(() => {
+    let live = true
+    window.wpdock
+      .wpVersions()
+      .then((v) => live && setLatest(v[0]))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
+  return latest
+}
+
+export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props) {
   const [tab, setTab] = useState<Tab>('overview')
   const rt = state.runtime[site.id] ?? { status: 'stopped' }
   const busy = ['provisioning', 'starting', 'stopping', 'busy'].includes(rt.status)
@@ -34,6 +52,7 @@ export function SiteDetail({ site, state, run, onClone }: Props) {
   const url = siteUrl(state, site.domain, site.https)
   const task = [...state.tasks].reverse().find((t) => t.siteId === site.id)
   const api = window.wpdock
+  const wpUpdate = wpUpdateFor(site.wpVersion, useLatestWordPress())
 
   return (
     <div className="detail">
@@ -53,7 +72,15 @@ export function SiteDetail({ site, state, run, onClone }: Props) {
             <span>MySQL {site.mysql}</span>
             {site.https && <span>HTTPS</span>}
             {site.xdebug && <span>Xdebug</span>}
-            {site.wpVersion && <span>WordPress {site.wpVersion}</span>}
+            {site.wpVersion && (
+              <span
+                className={wpUpdate ? 'chip-update' : undefined}
+                title={wpUpdate ? `WordPress ${wpUpdate} is out` : undefined}
+              >
+                WordPress {site.wpVersion}
+                {wpUpdate && ' · update available'}
+              </span>
+            )}
           </div>
         </div>
         <div className="head-right">
@@ -127,7 +154,17 @@ export function SiteDetail({ site, state, run, onClone }: Props) {
               </button>
             ))}
           </nav>
-          {tab === 'overview' && <Overview site={site} state={state} run={run} busy={busy} onClone={onClone} />}
+          {tab === 'overview' && (
+            <Overview
+              site={site}
+              state={state}
+              run={run}
+              busy={busy}
+              onClone={onClone}
+              onSaveBlueprint={onSaveBlueprint}
+              wpUpdate={wpUpdate}
+            />
+          )}
           {tab === 'database' && <DatabaseTab site={site} run={run} />}
           {tab === 'logs' && <LogsTab site={site} run={run} />}
           {tab === 'backups' && <BackupsTab site={site} state={state} run={run} busy={busy} />}
@@ -145,12 +182,17 @@ function Overview({
   run,
   busy,
   onClone,
+  onSaveBlueprint,
+  wpUpdate,
 }: {
   site: Site
   state: AppState
   run: Run
   busy: boolean
   onClone(): void
+  onSaveBlueprint(): void
+  /** A newer WordPress release, if there is one. */
+  wpUpdate: string | null
 }) {
   const api = window.wpdock
   const url = siteUrl(state, site.domain, site.https)
@@ -172,31 +214,27 @@ function Overview({
               </button>
             </dd>
             <dt>WordPress</dt>
-            <dd>{site.wpVersion || '—'}</dd>
+            <dd className="dd-row">
+              <span>{site.wpVersion || '—'}</span>
+              {wpUpdate && (
+                <button
+                  className="btn small primary"
+                  disabled={busy}
+                  title="Updates WordPress core and its database. Offers to back up first."
+                  onClick={() => run('Update WordPress', () => api.updateWordPress(site.id, wpUpdate))}
+                >
+                  Update to {wpUpdate}…
+                </button>
+              )}
+            </dd>
             <dt>Location</dt>
             <dd className="path" title={site.path}>
               {site.path.replace(/^\/Users\/[^/]+/, '~')}
             </dd>
-            {state.folders.length > 0 && (
-              <>
-                <dt>Folder</dt>
-                <dd>
-                  <select
-                    className="inline-select"
-                    aria-label="Sidebar folder"
-                    value={state.folders.some((f) => f.id === site.folder) ? site.folder : ''}
-                    onChange={(e) => run('Move site', () => api.moveSiteToFolder(site.id, e.target.value || null))}
-                  >
-                    <option value="">No folder</option>
-                    {state.folders.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
-                </dd>
-              </>
-            )}
+            <dt>Folder</dt>
+            <dd>
+              <FolderField site={site} state={state} run={run} />
+            </dd>
           </dl>
         </section>
         <section className="card">
@@ -231,6 +269,15 @@ function Overview({
       </section>
       <section className="tools-row">
         <div>
+          <strong>Blueprint</strong>
+          <span>Save this site’s setup, or a full copy of it, to start new sites from.</span>
+        </div>
+        <button className="btn" disabled={busy} onClick={onSaveBlueprint}>
+          Save as blueprint…
+        </button>
+      </section>
+      <section className="tools-row">
+        <div>
           <strong>Export</strong>
           <span>One .zip with the files, a database dump and site details. WP Dock can import it again.</span>
         </div>
@@ -248,6 +295,73 @@ function Overview({
         </button>
       </section>
     </>
+  )
+}
+
+const NEW_FOLDER = '__new__'
+
+/** Pick the sidebar folder the site is filed in, or name a new one and file it there. */
+function FolderField({ site, state, run }: { site: Site; state: AppState; run: Run }) {
+  const api = window.wpdock
+  const [naming, setNaming] = useState(false)
+  const [name, setName] = useState('')
+  const current = state.folders.some((f) => f.id === site.folder) ? site.folder : ''
+
+  if (naming) {
+    const create = () =>
+      run('New folder', async () => {
+        const folder = await api.createFolder(name)
+        await api.moveSiteToFolder(site.id, folder.id)
+        setNaming(false)
+        setName('')
+      })
+    return (
+      <form
+        className="dd-row"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (name.trim()) void create()
+        }}
+      >
+        <input
+          className="inline-input"
+          autoFocus
+          aria-label="New folder name"
+          placeholder="Folder name"
+          value={name}
+          maxLength={60}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setNaming(false))}
+        />
+        <button className="btn small primary" disabled={!name.trim()}>
+          Create
+        </button>
+        <button type="button" className="btn small" onClick={() => setNaming(false)}>
+          Cancel
+        </button>
+      </form>
+    )
+  }
+
+  return (
+    <select
+      className="inline-select"
+      aria-label="Sidebar folder"
+      value={current}
+      onChange={(e) => {
+        if (e.target.value === NEW_FOLDER) return setNaming(true)
+        run('Move site', () => api.moveSiteToFolder(site.id, e.target.value || null))
+      }}
+    >
+      <option value="">No folder</option>
+      {state.folders.map((f) => (
+        <option key={f.id} value={f.id}>
+          {f.name}
+        </option>
+      ))}
+      <option disabled>──────────</option>
+      <option value={NEW_FOLDER}>New folder…</option>
+    </select>
   )
 }
 

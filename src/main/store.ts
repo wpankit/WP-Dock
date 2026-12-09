@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { Folder, Settings, Site } from '../shared/types'
+import type { Blueprint, Folder, Settings, Site } from '../shared/types'
 import { STANDARD_WEB_PORTS } from '../shared/ports'
 import { dataPath, defaultSitesRoot } from './paths'
 
@@ -69,4 +69,16 @@ export function loadFolders(): Folder[] {
 
 export function saveFolders(folders: Folder[]): void {
   writeJson(dataPath('folders.json'), folders)
+}
+
+/** The user's own blueprints (the starters live in code). */
+export function loadBlueprints(): Blueprint[] {
+  const saved = readJson<Blueprint[]>(dataPath('blueprints.json'), [])
+  return Array.isArray(saved)
+    ? saved.filter((b) => b && typeof b.id === 'string' && typeof b.name === 'string' && b.settings)
+    : []
+}
+
+export function saveBlueprints(blueprints: Blueprint[]): void {
+  writeJson(dataPath('blueprints.json'), blueprints)
 }

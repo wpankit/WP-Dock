@@ -1,16 +1,43 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import { readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { CreateSiteInput, ImportSiteInput, LogKind, MenuItemSpec, PhpLimits, SiteChanges } from '../shared/types'
+import type {
+  Blueprint,
+  BlueprintDraft,
+  CreateSiteInput,
+  ImportSiteInput,
+  LogKind,
+  MenuItemSpec,
+  PhpLimits,
+  SiteChanges,
+} from '../shared/types'
+import {
+  blueprintFile,
+  blueprintFromSite,
+  createSite,
+  deleteBlueprint,
+  importBlueprintFile,
+  saveBlueprint,
+} from './blueprints'
 import { addToClaudeDesktop, ControlServer, mcpInfo } from './control'
 import { isCaTrusted, trustCa } from './https'
 import { dataDir } from './paths'
-import { listLocalSites, migrateFromLocal } from './local-migration'
-import { cloneSite, createBackup, deleteBackup, exportSite, listBackups, restoreBackup } from './site-ops'
+import { listLocalSites, migrateFromLocal, migrateManyFromLocal } from './local-migration'
+import {
+  cloneSite,
+  createBackup,
+  deleteBackup,
+  exportSite,
+  listBackups,
+  restoreBackup,
+  updateWordPress,
+} from './site-ops'
 import { openSiteShell } from './site-shell'
 import { SiteManager, slugify } from './sites'
 import { saveSettings } from './store'
 import { run } from './util/proc'
+import { wordpressVersions } from './wp-versions'
 
 const REPO_URL = 'https://github.com/wpankit/WP-Dock'
 
@@ -129,7 +156,7 @@ function registerIpc() {
   }
 
   handle('state:get', () => manager.snapshot())
-  handle('site:create', (input: CreateSiteInput) => manager.createSite(input))
+  handle('site:create', (input: CreateSiteInput) => createSite(manager, input))
   handle('site:import', (input: ImportSiteInput) => manager.importSite(input))
   handle('site:start', (id: string) => manager.startSite(id))
   handle('site:stop', (id: string) => manager.stopSite(id))
@@ -144,6 +171,9 @@ function registerIpc() {
 
   handle('local:list', () => listLocalSites(manager))
   handle('local:migrate', (localId: string) => migrateFromLocal(manager, localId))
+  handle('local:migrate-many', (localIds: string[]) =>
+    migrateManyFromLocal(manager, Array.isArray(localIds) ? localIds.map(String) : []),
+  )
   handle('site:clone', (id: string, name: string) => cloneSite(manager, id, name))
 
   handle('site:export', async (id: string, dest?: string) => {
@@ -243,6 +273,48 @@ function registerIpc() {
     return true
   })
 
+  handle('blueprint:save', (draft: BlueprintDraft) => saveBlueprint(manager, draft))
+  handle(
+    'blueprint:from-site',
+    (siteId: string, opts: { name: string; description?: string; kind: Blueprint['kind'] }) =>
+      blueprintFromSite(manager, siteId, opts),
+  )
+  handle('blueprint:delete', async (id: string) => {
+    const bp = manager.blueprints.find((b) => b.id === id)
+    if (!bp) throw new Error("Starter blueprints can't be deleted")
+    const ok = await confirm(
+      `Delete the blueprint “${bp.name}”?`,
+      bp.kind === 'snapshot'
+        ? 'Its saved copy of the site’s files and database is moved to the Trash. Sites made from it are not affected.'
+        : 'Sites made from it are not affected.',
+      'Delete blueprint',
+    )
+    if (!ok) return false
+    await deleteBlueprint(manager, id, (p) => shell.trashItem(p))
+    return true
+  })
+  handle('blueprint:export', async (id: string) => {
+    const file = blueprintFile(manager, id)
+    const res = await dialog.showSaveDialog(win!, {
+      title: `Save “${file.name}”`,
+      defaultPath: path.join(os.homedir(), 'Desktop', `${slugify(file.name)}.wpdock-blueprint.json`),
+      filters: [{ name: 'WP Dock blueprint', extensions: ['json'] }],
+    })
+    if (res.canceled || !res.filePath) return null
+    writeFileSync(res.filePath, file.text)
+    shell.showItemInFolder(res.filePath)
+    return res.filePath
+  })
+  handle('blueprint:import', async () => {
+    const res = await dialog.showOpenDialog(win!, {
+      title: 'Import a blueprint',
+      properties: ['openFile'],
+      filters: [{ name: 'WP Dock blueprint', extensions: ['json'] }],
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    return importBlueprintFile(manager, readFileSync(res.filePaths[0], 'utf8').slice(0, 1_000_000))
+  })
+
   handle('log:read', (id: string, kind: LogKind) => manager.readLog(id, kind))
   handle('wp:debug', (id: string, on: boolean) => manager.setWpDebug(id, on))
   handle('wp:debug-get', (id: string) => manager.wpDebugEnabled(id))
@@ -304,24 +376,25 @@ function registerIpc() {
     return res.canceled ? null : res.filePaths[0]
   })
 
-  handle('wp:versions', async () => {
-    try {
-      const res = await fetch('https://api.wordpress.org/core/stable-check/1.0/')
-      const data = (await res.json()) as Record<string, string>
-      const versions = Object.keys(data)
-        .filter((v) => /^\d+\.\d+(\.\d+)?$/.test(v) && Number(v.split('.')[0]) >= 6)
-        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
-      // Newest patch release of each minor version.
-      const seen = new Set<string>()
-      return versions.filter((v) => {
-        const minor = v.split('.').slice(0, 2).join('.')
-        if (seen.has(minor)) return false
-        seen.add(minor)
-        return true
-      })
-    } catch {
-      return []
-    }
+  handle('wp:versions', () => wordpressVersions())
+  handle('wp:update', async (id: string, version?: string) => {
+    const site = manager.get(id)
+    const target = version || (await wordpressVersions())[0]
+    if (!target) throw new Error("Couldn't reach wordpress.org to find the latest WordPress. Check your connection.")
+    const { response, checkboxChecked } = await dialog.showMessageBox(win!, {
+      type: 'question',
+      buttons: ['Update', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+      message: `Update ${site.name} to WordPress ${target}?`,
+      detail:
+        `WordPress ${site.wpVersion || '(unknown)'} → ${target}. The core files and database are updated; ` +
+        'plugins, themes and your content are left as they are.',
+      checkboxLabel: 'Back up the site first (recommended)',
+      checkboxChecked: true,
+    })
+    if (response !== 0) return null
+    return updateWordPress(manager, id, { version: target, backup: checkboxChecked })
   })
 }
 

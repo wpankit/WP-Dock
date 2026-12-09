@@ -10,6 +10,23 @@ All notable changes to WP Dock are listed here. The format is based on
 
 - WP Dock is now open source under the GNU GPL, version 2 or later.
 - **Help → WP Dock on GitHub** and **Help → Report an Issue…** menu items.
+- **Blueprints**: set new sites up from a recipe. Settings blueprints hold the environment,
+  WordPress.org plugins and theme, permalinks, timezone, WP_DEBUG and more, and can be exported and
+  imported as JSON files; snapshots start new sites as a copy of a saved site. Three starters come
+  with the app, and any site can be saved as a blueprint.
+- **Update WordPress** from the site's page when a newer release is out, with a backup first. Claude
+  can do the same with the new `update_wordpress` tool, and `create_site` takes a `blueprint`.
+- **Migrate several sites from Local at once**: tick them (or Select all) and they're copied one
+  after another.
+- **New folder…** in the site's Overview folder picker, which makes the folder and files the site.
+
+### Changed
+
+- The site's WordPress version is re-read when it starts, so updates made in wp-admin show up.
+
+### Fixed
+
+- The web server, PHP and MySQL pickers no longer run past the edge of narrow dialogs.
 
 ## [0.1.0] - 2026-12-09
 

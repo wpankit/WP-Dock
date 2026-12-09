@@ -126,7 +126,7 @@ const TOOLS: Tool[] = [
     name: 'create_site',
     title: 'Create site',
     description:
-      'Creates a new WordPress site with its own PHP, MySQL and web server, installs WordPress and starts it (about a minute). Returns its URL, folder and admin login. Versions default to WP Dock’s defaults; list_sites shows what is available.',
+      'Creates a new WordPress site with its own PHP, MySQL and web server, installs WordPress and starts it (about a minute). Returns its URL, folder and admin login. Versions default to WP Dock’s defaults (or the blueprint’s); list_sites shows what is available.',
     inputSchema: object(
       {
         name: { type: 'string', description: 'Site name; the address becomes <name>.localhost.' },
@@ -135,6 +135,11 @@ const TOOLS: Tool[] = [
         web_server: { type: 'string', enum: ['nginx', 'apache', 'caddy'] },
         wordpress_version: { type: 'string', description: 'e.g. "6.8" or "latest" (default).' },
         folder: { type: 'string', description: 'Sidebar folder to file the site in; created if needed.' },
+        blueprint: {
+          type: 'string',
+          description:
+            'Name of a blueprint (list_sites lists them) to set the site up from: its plugins, theme and settings, or a saved copy of a site. Versions given here override its own.',
+        },
       },
       ['name'],
     ),
@@ -171,6 +176,21 @@ const TOOLS: Tool[] = [
       "Saves a backup of the site's files and database inside WP Dock. Make one before risky changes; the user can restore it from the site's Backups tab.",
     inputSchema: object(
       { site: SITE, label: { type: 'string', description: 'A short note, e.g. "Before updating plugins".' } },
+      ['site'],
+    ),
+    annotations: changes,
+  },
+  {
+    name: 'update_wordpress',
+    title: 'Update WordPress',
+    description:
+      "Updates a site's WordPress core files and database to the latest release, or to a newer version you name. Plugins, themes and content are left alone. Makes a backup first unless backup is false.",
+    inputSchema: object(
+      {
+        site: SITE,
+        version: { type: 'string', description: 'A newer release, e.g. "7.2.1". Defaults to the latest.' },
+        backup: { type: 'boolean', description: 'Back up the site first (default true).' },
+      },
       ['site'],
     ),
     annotations: changes,

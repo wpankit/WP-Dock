@@ -74,11 +74,14 @@ If you use Local today, WP Dock can copy your sites over in one click without to
   data across and only swaps it in once the import has worked.
 - Change a site's address; WP Dock rewrites the URLs in its database (serialization-safe)
 - Per-site PHP limits: upload size, post size, memory and execution time
+- **Update WordPress** from the site's page when a new release is out, with a backup first
 
 **Move in, back up, ship out**
 
-- **Migrate from Local** in one click: files are copied with APFS clones (instant, no extra disk
-  space) and nothing in Local is changed
+- **Migrate from Local** in one click, or tick several sites and migrate them in one go: files are
+  copied with APFS clones (instant, no extra disk space) and nothing in Local is changed
+- **Blueprints** to set new sites up your way in one step: the environment, WordPress.org plugins and
+  theme, permalinks, timezone and WP_DEBUG, or a full snapshot of a site to start from
 - **Import** a `.zip` of a site with its SQL dump, from WP Dock, Local or any host
 - **Export** a site as a zip that imports back into WP Dock or onto any host
 - **Backups** with one-click restore, and **clones** for trying risky changes
@@ -156,9 +159,13 @@ hear about new versions, click **Watch → Custom → Releases** on the
 
 ### Sites
 
-- **New site**: give it a name and pick the web server, PHP, MySQL and WordPress versions. WP Dock
-  downloads WordPress with WP-CLI, creates the database, runs `wp core install`, sets pretty
-  permalinks and starts the site.
+- **New site**: give it a name and pick the web server, PHP, MySQL and WordPress versions, or a
+  [blueprint](#blueprints) that fills those in and sets up the rest. WP Dock downloads WordPress with
+  WP-CLI, creates the database, runs `wp core install`, sets pretty permalinks and starts the site.
+- **Update WordPress**: when a newer release is out, the site's header says "update available" and
+  Overview → Site shows **Update to x.y…**. WP Dock asks first, backs the site up (on by default),
+  then runs `wp core update` and `wp core update-db`. Plugins, themes and content aren't touched. If
+  something breaks, restore the backup from the Backups tab.
 - **Start / Stop**: starts or stops the site's MySQL, PHP-FPM and web server, and adds or removes
   its route in the router. Sites don't start on their own when WP Dock opens.
 - **Open site / WP Admin**: WP Admin logs you in with one click (see [One-click login](#one-click-login)).
@@ -170,7 +177,7 @@ hear about new versions, click **Watch → Custom → Releases** on the
   `mysql` and `mysqldump` first on `PATH`, already connected to the site's database.
 - **Delete**: asks first, then moves the site folder, its MySQL data and its backups to the Trash.
 - **Right-click** a site in the sidebar for Start/Stop, Open Site, WP Admin, Show in Finder, Move to
-  Folder and Delete.
+  Folder (including a new folder), Save as Blueprint and Delete.
 
 ### Folders
 
@@ -179,7 +186,7 @@ address, files and database stay the same.
 
 - **New folder**: the folder button next to "Sites" in the sidebar, or right-click a folder.
 - **Move a site**: drag it onto a folder, right-click it → Move to Folder, or pick a folder on the
-  site's Overview. Drag it onto the list (or the "Drop here to take it out of its folder" strip) to
+  site's Overview. Both also offer **New folder…**, which makes the folder and files the site in it. Drag it onto the list (or the "Drop here to take it out of its folder" strip) to
   take it out again.
 - **Reorder**: drag a folder onto another folder to take its place. Click a folder to collapse or
   expand it. A green dot by a folder's count means some of its sites are running.
@@ -260,8 +267,34 @@ keep running, so you can try a site in WP Dock before you stop using Local.
   with its own MySQL (Local's copy is never opened). Failing both, it imports `app/sql/local.sql`.
 - **URLs** are rewritten from `http(s)://<site>.local` to the new address with WP-CLI's
   serialization-safe `search-replace`.
+- **Several at once**: tick the sites you want (or **Select all**) and press **Migrate N sites**. They
+  all appear in the sidebar straight away and are copied one after another, so only one MySQL copy
+  runs at a time; each site's page shows its progress, and one failing doesn't stop the rest.
 - **Limits**: multisite isn't supported yet. Sites on PHP 7.x move to PHP 8.0, with a warning in the
   list first.
+
+### Blueprints
+
+A blueprint is a recipe for new sites. Pick one under **Blueprint** in the New site dialog, or press
+**New site…** next to it in the **Blueprints** window (sidebar → Blueprints).
+
+- **Settings blueprints** hold the web server, PHP and MySQL versions, the WordPress version, plugins
+  and a theme from WordPress.org (installed and activated), permalinks, timezone, "Discourage search
+  engines", WP_DEBUG, HTTPS, Xdebug, PHP memory and upload limits, and a sidebar folder. **Clean
+  start** removes the sample post, page and comment, Hello Dolly and Akismet. They're small and can
+  be shared: **⋯ → Export as File…** saves a `.wpdock-blueprint.json`, and **Import…** reads one.
+- **Snapshots** keep a full copy of a site's files and database, including custom plugins, themes and
+  content. New sites start as an exact copy, with their own address and database. They're stored in
+  `~/Library/Application Support/WP Dock/blueprints/` and stay on your Mac.
+- **Save a site as a blueprint**: right-click it → Save as Blueprint, or Overview → Save as
+  blueprint…, then choose Settings or Snapshot. A settings blueprint records the site's active
+  plugins and theme, and leaves out any that aren't on WordPress.org (a snapshot keeps them).
+- **Starters**: Clean start, Plugin & theme development (WP_DEBUG and Query Monitor) and WooCommerce
+  store come with the app. Duplicate one to change it.
+
+If a plugin or theme in a blueprint can't be installed (offline, or not on WordPress.org), the site
+is still created and its log says what was skipped. A blueprint that asks for a PHP or MySQL version
+this copy of WP Dock doesn't offer uses the nearest one, and the New site dialog says so.
 
 ### Import, export, backups and clones
 
@@ -332,10 +365,11 @@ a tool, it opens in the background and the call carries on.
 | `run_wp_cli` | Any WP-CLI command on a site (2 minutes by default, up to 15) |
 | `read_log` | The last lines of the PHP, `debug.log`, web server, PHP-FPM or MySQL log |
 | `query_database` | Read-only SQL (up to 500 rows) |
-| `create_site` | A new site, optionally in a folder (made if it doesn't exist) |
+| `create_site` | A new site, optionally in a folder (made if it doesn't exist) or from a blueprint |
 | `change_environment` | Switch PHP, MySQL or web server, or turn HTTPS or Xdebug on or off |
 | `set_wp_debug` | Turn WP_DEBUG logging on or off |
 | `create_backup` | Back up a site's files and database |
+| `update_wordpress` | Update WordPress core and its database to the latest (or a newer) release, backing up first |
 
 Claude can also read and edit a site's files directly with its own tools, using the WordPress folder
 `list_sites` gives it. Sites are named by their name, address or id.
@@ -471,9 +505,10 @@ Electron main process (src/main)
 | What | Where |
 | --- | --- |
 | Sites | `~/WP Dock Sites/<site>/` (`public/` is the WordPress root, plus `conf/` and `logs/`) |
-| App data (`sites.json`, `settings.json`, `folders.json`) | `~/Library/Application Support/WP Dock/` |
+| App data (`sites.json`, `settings.json`, `folders.json`, `blueprints.json`) | `~/Library/Application Support/WP Dock/` |
 | MySQL data | `~/Library/Application Support/WP Dock/mysql/<site>/` |
 | Backups | `~/Library/Application Support/WP Dock/backups/<site>/` |
+| Snapshot blueprints | `~/Library/Application Support/WP Dock/blueprints/<id>/` |
 | Downloaded PHP and MySQL versions | `~/Library/Application Support/WP Dock/services/` |
 | Router, Mailpit and AI tool logs | `~/Library/Application Support/WP Dock/logs/` |
 | Site logs (PHP, FPM, web server, MySQL) | `~/WP Dock Sites/<site>/logs/` |
@@ -487,8 +522,11 @@ them, or `siteBase`, in the file with the app closed if you ever need to.
 
 WP Dock has no accounts, no analytics and no telemetry. It only goes online to:
 
-- check the list of WordPress versions (`api.wordpress.org`) and download WordPress itself, through
-  WP-CLI, when you create or import a site;
+- check the list of WordPress versions (`api.wordpress.org`, at most once an hour) and download
+  WordPress itself, through WP-CLI, when you create, import or update a site;
+- install the plugins and theme a blueprint names, from WordPress.org, and, when you save a site as a
+  settings blueprint, ask `api.wordpress.org` which of its active plugins and theme it hosts (only
+  their slugs are sent);
 - download a PHP version (`dl.static-php.dev`) or MySQL version (`cdn.mysql.com`) the first time a
   site needs one that isn't bundled.
 

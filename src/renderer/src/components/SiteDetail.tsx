@@ -12,6 +12,7 @@ import type {
 import type { Run } from '../App'
 import { Copyable, LogView, TaskCard, Toggle, errMsg, formatBytes, siteUrl } from './common'
 import { DomainDialog } from './DomainDialog'
+import { PullDialog } from './PullDialog'
 import { PluginsTab, updatesLabel } from './PluginsTab'
 import { wpUpdateFor } from '../../../shared/wp-version'
 
@@ -225,9 +226,11 @@ function Overview({
   const url = siteUrl(state, site.domain, site.https)
   const envKey = `${site.php}-${site.mysql}-${site.webServer}-${site.https}-${site.xdebug}`
   const [changingDomain, setChangingDomain] = useState(false)
+  const [pulling, setPulling] = useState(false)
   return (
     <>
       {changingDomain && <DomainDialog site={site} state={state} onClose={() => setChangingDomain(false)} />}
+      {pulling && <PullDialog site={site} run={run} onClose={() => setPulling(false)} />}
       <EnvironmentCard key={envKey} site={site} state={state} run={run} busy={busy} />
       <div className="cards">
         <section className="card">
@@ -285,6 +288,19 @@ function Overview({
 
       <PhpLimitsForm key={JSON.stringify(site.phpLimits)} site={site} run={run} />
 
+      <section className="tools-row">
+        <div>
+          <strong>Live site</strong>
+          <span>
+            {site.live
+              ? `Pull the database and files again from ${site.live.ssh}.`
+              : 'Copy the database and files from the live site over SSH.'}
+          </span>
+        </div>
+        <button className="btn" disabled={busy} onClick={() => setPulling(true)}>
+          Pull…
+        </button>
+      </section>
       <section className="tools-row">
         <div>
           <strong>Clone</strong>

@@ -88,6 +88,8 @@ If you use Local today, WP Dock can copy your sites over in one click without to
   theme, permalinks, timezone and WP_DEBUG, or a full snapshot of a site to start from
 - **Import** a `.zip` of a site with its SQL dump, from WP Dock, Local or any host, or an
   **All-in-One WP Migration** backup (`.wpress`), with no upload size limit
+- **Pull from a live site over SSH**: copy a live site into a new local site, or pull its database
+  and files again into one you have, with a backup first
 - **Export** a site as a zip that imports back into WP Dock or onto any host
 - **Backups** with one-click restore, **automatic daily or weekly backups**, quick **database
   checkpoints** to roll back to, and **clones** for trying risky changes
@@ -343,6 +345,23 @@ now. It works on stopped sites too: WP Dock starts just the database for the job
   the checksum in the backup when the backup has one (plugin version 7 and later). The object and
   page cache drop-ins (`object-cache.php`, `advanced-cache.php`, `db.php`) are left out, since they
   need the live server. Password-protected and multisite backups can't be imported yet.
+- **Live site over SSH**: **Import → Live site (SSH)** copies a live site into a new local site, and
+  **Overview → Live site → Pull…** pulls it again into an existing one. Enter the SSH address
+  (`user@host`, or a `Host` name from `~/.ssh/config`), the port and the WordPress folder on the
+  server, then **Check connection**: WP Dock signs in and shows the live site's address, versions and
+  size. It signs in the way `ssh` does in Terminal (your keys, ssh-agent and `~/.ssh/config`, or a key
+  you choose), never with a password, and it only reads from the server.
+  - The database is exported with the server's WP-CLI (`wp db export`), or with `mysqldump` and the
+    settings in `wp-config.php` if the server has no WP-CLI. The URLs are rewritten to the local one.
+  - Files are copied with `rsync` (only new and changed files, when pulling again), or `tar` if the
+    server has no rsync. Uploads can be left out. The server's `wp-config.php`, `.user.ini` and
+    `php.ini`, caches, cache drop-ins and backup plugins' archives are never copied, and files that
+    only exist locally are kept.
+  - Pulling into an existing site backs it up first (on by default), so **Backups → Restore…** undoes
+    it. Its `wp-config.php` stays as it is; only the table prefix follows the live site.
+  - New servers' host keys are remembered in WP Dock's own `known_hosts` file
+    (`~/Library/Application Support/WP Dock/ssh/`); `~/.ssh/known_hosts` is read but never changed.
+  - Pushing to a live site isn't supported.
 - **Export** (Overview → Export): a zip with `public/` (the WordPress files), `database.sql` and
   `wpdock-site.json`. It imports straight back into WP Dock, or onto any host by hand.
 - **Backups** tab: **Back up now** saves the files (an APFS clone) and a gzipped dump under
@@ -604,7 +623,8 @@ WP Dock has no accounts, no analytics and no telemetry. It only goes online to:
   their slugs are sent);
 - download a PHP or MySQL version the first time a site needs one that isn't bundled: PHP 8.x from
   `dl.static-php.dev`, MySQL 8.x from `cdn.mysql.com`, and PHP 7.4 and MySQL 5.7, which WP Dock
-  builds itself, from WP Dock's own releases on GitHub (`github.com/wpankit/WP-Dock`).
+  builds itself, from WP Dock's own releases on GitHub (`github.com/wpankit/WP-Dock`);
+- connect over SSH to the server you enter, when you check a live site's connection or pull from it.
 
 Your sites, databases and logs stay on your Mac. The AI tools only work through a local socket, and
 only when you've connected an AI app yourself.

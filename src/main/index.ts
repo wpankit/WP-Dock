@@ -8,9 +8,12 @@ import type {
   CreateSiteInput,
   ExtensionRef,
   ImportSiteInput,
+  LiveConnection,
   LogKind,
   MenuItemSpec,
   PhpLimits,
+  PullNewSiteInput,
+  PullOptions,
   SiteChanges,
   WpressInfo,
 } from '../shared/types'
@@ -45,6 +48,7 @@ import { MenuBar } from './tray'
 import { run } from './util/proc'
 import { wordpressVersions } from './wp-versions'
 import { isWpress, readWpress, wpressProblem } from './wpress'
+import { checkConnection, probeLive, pullNewSite, pullSite } from './live'
 import { nearestMysql, nearestPhp } from './catalog'
 
 const REPO_URL = 'https://github.com/wpankit/WP-Dock'
@@ -184,6 +188,9 @@ function registerIpc() {
   handle('state:get', () => manager.snapshot())
   handle('site:create', (input: CreateSiteInput) => createSite(manager, input))
   handle('site:import', (input: ImportSiteInput) => manager.importSite(input))
+  handle('live:inspect', async (live: LiveConnection) => (await probeLive(checkConnection(live))).info)
+  handle('live:new-site', (input: PullNewSiteInput) => pullNewSite(manager, input))
+  handle('live:pull', (id: string, live: LiveConnection, opts: PullOptions) => pullSite(manager, id, live, opts))
   handle('import:inspect-wpress', async (file: string): Promise<WpressInfo> => {
     if (!path.isAbsolute(file) || !isWpress(file)) throw new Error('Choose a .wpress file')
     const c = await readWpress(file)
@@ -421,7 +428,15 @@ function registerIpc() {
     await shell.openExternal(manager.mailpit.uiUrl)
   })
 
-  handle('dialog:pick', async (kind: 'zip' | 'sql') => {
+  handle('dialog:pick', async (kind: 'zip' | 'sql' | 'key') => {
+    if (kind === 'key') {
+      const res = await dialog.showOpenDialog(win!, {
+        title: 'Choose your SSH private key',
+        defaultPath: path.join(os.homedir(), '.ssh'),
+        properties: ['openFile', 'showHiddenFiles'],
+      })
+      return res.canceled ? null : res.filePaths[0]
+    }
     const filters =
       kind === 'zip'
         ? [{ name: 'Site backup (.zip, .wpress)', extensions: ['zip', 'wpress'] }]

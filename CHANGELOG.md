@@ -13,6 +13,12 @@ All notable changes to WP Dock are listed here. The format is based on
   the database, switches the theme and active plugins back on, and rewrites the URLs. There's no upload
   size limit, and nothing is installed in the site. Password-protected and multisite backups aren't
   supported yet.
+- **Pull from a live site over SSH**. **Import → Live site (SSH)** copies a live site into a new local
+  site, and **Overview → Live site → Pull…** pulls its database and/or files again into an existing
+  one, backing it up first. WP Dock signs in with your SSH keys or ssh-agent (never a password), copies
+  the database with the server's WP-CLI or mysqldump and the files with rsync or tar, leaves out the
+  server's wp-config.php, caches and backup archives, and rewrites the URLs. It only reads from the
+  server.
 
 ## [0.2.1] - 2026-12-09
 

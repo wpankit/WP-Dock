@@ -297,7 +297,7 @@ export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, t
 }
 
 /** After the files and database are in place: switch the URLs over and pick the one-click login user. */
-async function finishImport(site: Site, mysql: MysqlServer, newUrl: string, task: Task): Promise<void> {
+export async function finishImport(site: Site, mysql: MysqlServer, newUrl: string, task: Task): Promise<void> {
   await rewriteSiteUrl(site, mysql, newUrl, task)
   site.admin = { user: await detectAdmin(site), password: null, email: '' }
   task.log(

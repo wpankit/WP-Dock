@@ -29,7 +29,7 @@ export interface Site {
   ports: { fpm: number; db: number; web: number }
   multisite?: boolean
   createdAt: string
-  source?: 'created' | 'imported' | 'local' | 'clone' | 'blueprint'
+  source?: 'created' | 'imported' | 'local' | 'clone' | 'blueprint' | 'live'
   /** Local's site id, for sites migrated from Local. */
   localId?: string
   /** Id of the sidebar folder the site is filed in; none means it's listed on its own. */
@@ -38,6 +38,56 @@ export interface Site {
   autoBackup?: AutoBackup
   /** When the site last started, stopped or was seen running (ISO time); automatic backups skip unused sites. */
   lastActiveAt?: string
+  /** The live copy of the site, for pulling from it again. */
+  live?: LiveConnection
+}
+
+/** How to reach a live copy of a site over SSH. Sign-in is by key or ssh-agent, never a password. */
+export interface LiveConnection {
+  /** user@host, or a Host name from ~/.ssh/config. */
+  ssh: string
+  /** Leave out for 22 (or whatever ~/.ssh/config says). */
+  port?: number
+  /** A private key to use instead of ssh's defaults. */
+  identityFile?: string
+  /** The WordPress folder on the server. */
+  path: string
+}
+
+/** What WP Dock found on the live server. */
+export interface LiveInfo {
+  homeUrl: string
+  wpVersion: string
+  phpVersion: string
+  mysqlVersion: string
+  /** Size of the WordPress folder and of its uploads, if the server could tell. */
+  bytes: number | null
+  uploadsBytes: number | null
+  prefix: string
+  /** How the database and files will be copied. */
+  dbVia: 'wp-cli' | 'mysqldump'
+  filesVia: 'rsync' | 'tar'
+  /** The nearest PHP and MySQL versions WP Dock has. */
+  suggested: { php: string; mysql: string }
+}
+
+export interface PullNewSiteInput {
+  name: string
+  php: string
+  mysql: string
+  webServer: WebServer
+  live: LiveConnection
+  /** Copy wp-content/uploads too. */
+  uploads: boolean
+}
+
+export interface PullOptions {
+  database: boolean
+  files: boolean
+  /** With files: copy wp-content/uploads too. */
+  uploads: boolean
+  /** Save a backup of this site first, so the pull can be undone. */
+  backupFirst: boolean
 }
 
 export interface AutoBackup {
@@ -349,6 +399,9 @@ export interface WpDockApi {
   createSite(input: CreateSiteInput): Promise<string>
   importSite(input: ImportSiteInput): Promise<string>
   inspectWpress(file: string): Promise<WpressInfo>
+  inspectLive(live: LiveConnection): Promise<LiveInfo>
+  pullNewSite(input: PullNewSiteInput): Promise<string>
+  pullSite(id: string, live: LiveConnection, opts: PullOptions): Promise<void>
   localSites(): Promise<LocalSite[]>
   migrateFromLocal(localId: string): Promise<string>
   /** Queue several Local sites; they're copied one at a time. */
@@ -386,7 +439,7 @@ export interface WpDockApi {
   openAdminer(id: string): Promise<void>
   openMailpit(): Promise<void>
   revealPath(p: string): Promise<void>
-  pickFile(kind: 'zip' | 'sql'): Promise<string | null>
+  pickFile(kind: 'zip' | 'sql' | 'key'): Promise<string | null>
   wpVersions(): Promise<string[]>
   /** The site's plugins and themes with available updates; `refresh` checks again instead of using the last check. */
   listExtensions(id: string, refresh?: boolean): Promise<SiteExtensions>

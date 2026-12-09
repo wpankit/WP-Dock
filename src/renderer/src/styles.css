@@ -473,6 +473,53 @@ dd code {
   gap: 12px;
 }
 
+.grid-ssh {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 12px;
+}
+
+.import-source {
+  margin-bottom: 16px;
+}
+
+.import-uploads {
+  margin-bottom: 14px;
+}
+
+.live-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.live-check > .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.live-check > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.live-check strong {
+  color: var(--teal);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-check small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
 .grid4 {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

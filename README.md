@@ -780,10 +780,24 @@ how the bundled binaries are fetched, verified and signed, see
 
 ## Roadmap
 
+**Installing and updating**
+
 - Signed and notarized releases (no "Open Anyway" step)
 - Auto-update
-- Multisite (subdomain and subdirectory), including migrating multisite sites from Local
 - Intel (x86_64) Macs
+
+**Moving sites in and out**
+
+- Push a local site to a live host over SSH: files and database, with the URLs rewritten (pulling a
+  live site already works)
+- Multisite (subdomain and subdirectory), including migrating multisite sites from Local
+
+**Blueprints**
+
+- Version 2 of WordPress Playground's blueprint format (version 1 works today)
+
+**Debugging**
+
 - Xdebug for PHP 8.0 (needs a non-stripped static PHP 8.0 build)
 
 Ideas and votes are welcome in [issues](https://github.com/wpankit/WP-Dock/issues).

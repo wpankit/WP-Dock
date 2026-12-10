@@ -24,6 +24,15 @@ All notable changes to WP Dock are listed here. The format is based on
   wp-admin are turned off on the link, the site's address is rewritten only for requests that come
   through it, and the link closes when you stop sharing, stop the site or quit WP Dock. Cloudflare's
   `cloudflared` is downloaded once, the first time you share, and checked against GitHub's SHA-256.
+- **Undo what an AI changed**. WP Dock now tracks each AI conversation's work on a site: the files it
+  added, changed or deleted (with instant APFS copies of the originals) and a database checkpoint saved
+  before its first change. **Overview → AI changes → Review…** lists the files and puts everything back
+  in one step, after backing up the current state. Claude can do the same with the new
+  `list_ai_changes` and `undo_ai_changes` tools.
+- **WordPress abilities for Claude**. The new `list_abilities` and `run_ability` tools let Claude use
+  the abilities WordPress and a site's plugins register through the Abilities API (WordPress 6.9+).
+- **Scaffolding for Claude**. The new `scaffold` tool starts a plugin, a block with no build step, a
+  block theme, a child theme, or PHPUnit tests for a plugin or theme.
 
 ## [0.2.1] - 2026-12-09
 

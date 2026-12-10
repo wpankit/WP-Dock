@@ -14,6 +14,7 @@ import { Copyable, LogView, TaskCard, Toggle, errMsg, formatBytes, siteUrl } fro
 import { DomainDialog } from './DomainDialog'
 import { PullDialog } from './PullDialog'
 import { ShareRow } from './ShareRow'
+import { AiChangesRows } from './AiChanges'
 import { PluginsTab, updatesLabel } from './PluginsTab'
 import { wpUpdateFor } from '../../../shared/wp-version'
 
@@ -294,6 +295,7 @@ function Overview({
 
       <PhpLimitsForm key={JSON.stringify(site.phpLimits)} site={site} run={run} />
 
+      <AiChangesRows site={site} state={state} run={run} busy={busy} />
       <ShareRow site={site} state={state} run={run} busy={busy} />
       <section className="tools-row">
         <div>

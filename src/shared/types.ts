@@ -187,6 +187,30 @@ export interface ShareState {
   error?: string
 }
 
+/** One AI conversation's work on a site, kept so it can be undone (see ai-sessions.ts). */
+export interface AiSessionInfo {
+  /** The MCP connection's id. */
+  id: string
+  /** The AI app, e.g. "claude-code" or "Claude Desktop". */
+  client: string
+  startedAt: string
+  lastActiveAt: string
+  /** The database checkpoint saved before its first change through WP Dock, if it made one. */
+  checkpoint?: string
+  /** Whether the original files were kept (APFS clones), so file changes can be put back. */
+  snapshot: boolean
+}
+
+/** Files in the WordPress folder (outside uploads and caches) changed since an AI session started. */
+export interface AiChanges {
+  added: string[]
+  modified: string[]
+  deleted: string[]
+  total: number
+  /** Each list shows at most 500. */
+  truncated?: boolean
+}
+
 export interface AppState {
   sites: Site[]
   /** In sidebar order. */
@@ -199,6 +223,8 @@ export interface AppState {
   services: Record<ServiceName, ServiceState>
   /** Sites with a share link open (or opening, or that just failed). */
   shares: Record<string, ShareState>
+  /** AI sessions kept per site, newest first. */
+  aiSessions: Record<string, AiSessionInfo[]>
   tasks: TaskState[]
   settings: Settings
   env: Environment
@@ -413,6 +439,11 @@ export interface WpDockApi {
   inspectLive(live: LiveConnection): Promise<LiveInfo>
   pullNewSite(input: PullNewSiteInput): Promise<string>
   pullSite(id: string, live: LiveConnection, opts: PullOptions): Promise<void>
+  aiChanges(siteId: string, sessionId: string): Promise<AiChanges>
+  /** Put a site back the way it was when an AI session started; the current state is backed up first. */
+  undoAiSession(siteId: string, sessionId: string): Promise<void>
+  /** Keep an AI session's changes and stop tracking it. */
+  dismissAiSession(siteId: string, sessionId: string): Promise<void>
   /** Open a public link to a running site through Cloudflare; resolves with the link. */
   shareSite(id: string): Promise<string>
   stopSharing(id: string): Promise<void>

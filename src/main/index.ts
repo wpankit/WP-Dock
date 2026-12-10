@@ -191,6 +191,11 @@ function registerIpc() {
   handle('live:inspect', async (live: LiveConnection) => (await probeLive(checkConnection(live))).info)
   handle('live:new-site', (input: PullNewSiteInput) => pullNewSite(manager, input))
   handle('live:pull', (id: string, live: LiveConnection, opts: PullOptions) => pullSite(manager, id, live, opts))
+  handle('ai:changes', (siteId: string, sessionId: string) => manager.ai.changes(siteId, sessionId))
+  handle('ai:undo', async (siteId: string, sessionId: string) => {
+    await manager.ai.undo(siteId, sessionId)
+  })
+  handle('ai:dismiss', (siteId: string, sessionId: string) => manager.ai.dismiss(siteId, sessionId))
   handle('share:start', (id: string) => manager.shares.start(id))
   handle('share:stop', (id: string) => manager.shares.stop(id))
   handle('import:inspect-wpress', async (file: string): Promise<WpressInfo> => {

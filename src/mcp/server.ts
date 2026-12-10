@@ -11,6 +11,7 @@
  * Messages are newline-delimited JSON-RPC 2.0 on stdin/stdout; diagnostics go to stderr only.
  */
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -254,23 +255,118 @@ const TOOLS: Tool[] = [
     ]),
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
+  {
+    name: 'list_abilities',
+    title: "List the site's abilities",
+    description:
+      "Lists the abilities registered on a site through the WordPress Abilities API (WordPress 6.9+): what WordPress itself and the site's plugins say they can do, each with a name, description, category, input and output JSON schemas and whether it's read-only or destructive. Run one with run_ability. No MCP Adapter plugin is needed.",
+    inputSchema: object(
+      { site: SITE, category: { type: 'string', description: 'Only abilities in this category, e.g. "site".' } },
+      ['site'],
+    ),
+    annotations: readOnly,
+  },
+  {
+    name: 'run_ability',
+    title: 'Run an ability',
+    description:
+      "Runs one of a site's abilities (from list_abilities) as the site's administrator, with input matching its input schema, and returns its result. WordPress checks the input, the permission and the output as it would for any caller. Abilities that aren't read-only can change the site.",
+    inputSchema: object(
+      {
+        site: SITE,
+        ability: { type: 'string', description: 'The ability\'s name, e.g. "core/get-site-info".' },
+        input: { description: "The ability's input, matching its input_schema. Leave out when it takes none." },
+        timeout_seconds: {
+          type: 'integer',
+          minimum: 5,
+          maximum: 900,
+          description: 'Stop after this long. Default 120.',
+        },
+      },
+      ['site', 'ability'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+  },
+  {
+    name: 'scaffold',
+    title: 'Scaffold a plugin, block, theme or tests',
+    description:
+      'Creates starter code on a site and returns its folder and files: "plugin" (a plugin with readme, via WP-CLI), "block" (a plugin with one dynamic block: block.json, render.php and plain-JavaScript editor code, no build step), "block_theme" (theme.json, templates and template parts), "child_theme" (of parent, or of the active theme), "plugin_tests" or "theme_tests" (PHPUnit setup and a GitHub Actions workflow for an existing plugin or theme). Then edit the files directly.',
+    inputSchema: object(
+      {
+        site: SITE,
+        kind: {
+          type: 'string',
+          enum: ['plugin', 'block', 'block_theme', 'child_theme', 'plugin_tests', 'theme_tests'],
+        },
+        slug: {
+          type: 'string',
+          description:
+            'The folder name: lowercase letters, digits and dashes, e.g. "team-members". For plugin_tests/theme_tests, the existing plugin or theme folder.',
+        },
+        name: {
+          type: 'string',
+          description: 'The human name, e.g. "Team Members". Defaults to one made from the slug.',
+        },
+        parent: {
+          type: 'string',
+          description: "child_theme only: the parent theme's folder. Defaults to the active theme.",
+        },
+        namespace: {
+          type: 'string',
+          description: 'block only: the first part of the block name (namespace/slug). Defaults to the slug.',
+        },
+        activate: { type: 'boolean', description: 'Activate the new plugin or theme. Default false.' },
+      },
+      ['site', 'kind', 'slug'],
+    ),
+    annotations: changes,
+  },
+  {
+    name: 'list_ai_changes',
+    title: 'List AI changes',
+    description:
+      'What AI sessions (this conversation and up to two before it) changed on a site: the files added, changed or deleted in the WordPress folder since each session started (outside uploads and caches, by anyone), and whether a database checkpoint was saved before its first change. WP Dock keeps track automatically from the first tool call that names the site.',
+    inputSchema: object({ site: SITE }, ['site']),
+    annotations: readOnly,
+  },
+  {
+    name: 'undo_ai_changes',
+    title: 'Undo AI changes',
+    description:
+      "Puts a site back the way it was when an AI session started: changed and deleted files are restored, added files removed, and the database rolled back to the checkpoint saved before the session's first change. The current state is backed up first, so this can be undone with restore_backup. Without session, undoes this conversation's changes. Only when the user asks for it.",
+    inputSchema: object(
+      {
+        site: SITE,
+        session: { type: 'string', description: 'A session id from list_ai_changes. Defaults to this conversation.' },
+      },
+      ['site'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
 ]
 
 const INSTRUCTIONS = `WP Dock runs local WordPress sites on this Mac, each with its own PHP, MySQL and web server.
 Start with list_sites: it gives each site's URL, status and wordpressRoot (the WordPress files, which you can read and edit directly).
 Use run_wp_cli for WordPress changes (plugins, themes, options, users, content, search-replace), query_database for read-only SQL, and read_log to debug errors (set_wp_debug turns on wp-content/debug.log).
-Make a backup with create_backup before risky changes, or checkpoint_database before changing data; restore_backup undoes either. list_plugins and update_plugins handle plugin and theme updates. Sites can only be deleted by the user, in the WP Dock app.`
+Make a backup with create_backup before risky changes, or checkpoint_database before changing data; restore_backup undoes either. list_plugins and update_plugins handle plugin and theme updates. Sites can only be deleted by the user, in the WP Dock app.
+WP Dock also keeps track of what this conversation changes on each site it names (files, and a database checkpoint before the first change): list_ai_changes shows it, and undo_ai_changes puts it all back when the user asks.
+list_abilities and run_ability use what a site's own plugins offer through the WordPress Abilities API. scaffold starts new plugins, blocks, themes and test setups.`
 
 // ---- talking to the WP Dock app --------------------------------------------------------------------
 
 let clientName = 'MCP client'
+/** This connection (one per conversation), so WP Dock can list and undo what it changed. */
+const SESSION = randomUUID()
 
 function request(method: string, params: unknown): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const sock = net.connect(SOCKET)
     let buf = ''
     sock.setEncoding('utf8')
-    sock.once('connect', () => sock.write(JSON.stringify({ method, params, client: clientName }) + '\n'))
+    sock.once('connect', () =>
+      sock.write(JSON.stringify({ method, params, client: clientName, session: SESSION }) + '\n'),
+    )
     sock.on('data', (chunk: string) => (buf += chunk))
     sock.once('error', reject)
     sock.once('close', () => {

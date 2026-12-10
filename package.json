@@ -1,7 +1,7 @@
 {
   "name": "wp-dock",
   "productName": "WP Dock",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "A macOS desktop app for local WordPress development with real PHP-FPM, MySQL and Caddy.",
   "private": true,
   "license": "GPL-2.0-or-later",

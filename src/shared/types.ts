@@ -178,6 +178,15 @@ export interface Environment {
   xdebug: string[]
 }
 
+/** A site's share link: a temporary public https:// address through a Cloudflare quick tunnel. */
+export interface ShareState {
+  status: 'starting' | 'on' | 'error'
+  url?: string
+  /** When the link opened (ISO time). */
+  since?: string
+  error?: string
+}
+
 export interface AppState {
   sites: Site[]
   /** In sidebar order. */
@@ -188,6 +197,8 @@ export interface AppState {
   /** Plugin and theme updates per site, from the last check. */
   updates: Record<string, UpdateCounts>
   services: Record<ServiceName, ServiceState>
+  /** Sites with a share link open (or opening, or that just failed). */
+  shares: Record<string, ShareState>
   tasks: TaskState[]
   settings: Settings
   env: Environment
@@ -402,6 +413,9 @@ export interface WpDockApi {
   inspectLive(live: LiveConnection): Promise<LiveInfo>
   pullNewSite(input: PullNewSiteInput): Promise<string>
   pullSite(id: string, live: LiveConnection, opts: PullOptions): Promise<void>
+  /** Open a public link to a running site through Cloudflare; resolves with the link. */
+  shareSite(id: string): Promise<string>
+  stopSharing(id: string): Promise<void>
   localSites(): Promise<LocalSite[]>
   migrateFromLocal(localId: string): Promise<string>
   /** Queue several Local sites; they're copied one at a time. */

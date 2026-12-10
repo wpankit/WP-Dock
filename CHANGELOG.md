@@ -19,6 +19,11 @@ All notable changes to WP Dock are listed here. The format is based on
   the database with the server's WP-CLI or mysqldump and the files with rsync or tar, leaves out the
   server's wp-config.php, caches and backup archives, and rewrites the URLs. It only reads from the
   server.
+- **Share link**. **Overview → Share link** gives a running site a temporary public `https://` address
+  through a Cloudflare quick tunnel (no account needed), to show the site to someone. Logging in and
+  wp-admin are turned off on the link, the site's address is rewritten only for requests that come
+  through it, and the link closes when you stop sharing, stop the site or quit WP Dock. Cloudflare's
+  `cloudflared` is downloaded once, the first time you share, and checked against GitHub's SHA-256.
 
 ## [0.2.1] - 2026-12-09
 

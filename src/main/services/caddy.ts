@@ -230,72 +230,129 @@ export class CaddyService {
         ],
       }
     }
-    if ('upstreamPort' in site) {
-      return {
-        '@id': this.routeId(site.id, server),
-        match: [{ host: [site.domain] }],
-        terminal: true,
-        handle: [
-          {
-            handler: 'reverse_proxy',
-            upstreams: [{ dial: `127.0.0.1:${site.upstreamPort}` }],
-            // Stream responses (server-sent events, long imports) instead of buffering them.
-            flush_interval: -1,
-          },
-        ],
-      }
-    }
-    // Caddy's php_fastcgi directive, expanded to JSON.
     return {
       '@id': this.routeId(site.id, server),
       match: [{ host: [site.domain] }],
       terminal: true,
-      handle: [
+      handle: this.siteHandle(site),
+    }
+  }
+
+  /** How a site's requests are served: proxied to its own nginx/Apache, or PHP over FastCGI by Caddy. */
+  private siteHandle(site: CaddySite): object[] {
+    if ('upstreamPort' in site) {
+      return [
         {
-          handler: 'subroute',
-          routes: [
-            { handle: [{ handler: 'vars', root: site.root }] },
-            {
-              // /dir -> /dir/ when /dir/index.php exists
-              match: [{ file: { try_files: ['{http.request.uri.path}/index.php'] }, not: [{ path: ['*/'] }] }],
-              handle: [
-                {
-                  handler: 'static_response',
-                  status_code: 308,
-                  headers: {
-                    Location: ['./{http.request.orig_uri.path.file_escaped}/{http.request.orig_uri.prefixed_query}'],
-                  },
+          handler: 'reverse_proxy',
+          upstreams: [{ dial: `127.0.0.1:${site.upstreamPort}` }],
+          // Stream responses (server-sent events, long imports) instead of buffering them.
+          flush_interval: -1,
+        },
+      ]
+    }
+    // Caddy's php_fastcgi directive, expanded to JSON.
+    return [
+      {
+        handler: 'subroute',
+        routes: [
+          { handle: [{ handler: 'vars', root: site.root }] },
+          {
+            // /dir -> /dir/ when /dir/index.php exists
+            match: [{ file: { try_files: ['{http.request.uri.path}/index.php'] }, not: [{ path: ['*/'] }] }],
+            handle: [
+              {
+                handler: 'static_response',
+                status_code: 308,
+                headers: {
+                  Location: ['./{http.request.orig_uri.path.file_escaped}/{http.request.orig_uri.prefixed_query}'],
                 },
+              },
+            ],
+          },
+          {
+            // Pretty permalinks: fall back to index.php when no file matches.
+            match: [
+              {
+                file: {
+                  split_path: ['.php'],
+                  try_files: ['{http.request.uri.path}', '{http.request.uri.path}/index.php', 'index.php'],
+                  try_policy: 'first_exist_fallback',
+                },
+              },
+            ],
+            handle: [{ handler: 'rewrite', uri: '{http.matchers.file.relative}' }],
+          },
+          {
+            match: [{ path: ['*.php'] }],
+            handle: [
+              {
+                handler: 'reverse_proxy',
+                transport: { protocol: 'fastcgi', split_path: ['.php'] },
+                upstreams: [{ dial: `127.0.0.1:${site.fpmPort}` }],
+              },
+            ],
+          },
+          { handle: [{ handler: 'file_server' }] },
+        ],
+      },
+    ]
+  }
+
+  /**
+   * Serve a site on a share link's host as well (plain HTTP from cloudflared on this Mac), turning
+   * away everything to do with logging in: wp-login.php, wp-admin (except the two endpoints
+   * front-end features post to), XML-RPC and WP Dock's one-click login.
+   */
+  async addShare(site: CaddySite, host: string): Promise<void> {
+    await this.removeShare(site.id)
+    const blocked = {
+      match: [
+        { path: ['/wp-login.php', '/xmlrpc.php', '/wp-admin'] },
+        {
+          path: ['/wp-admin/*'],
+          not: [
+            {
+              path: [
+                '/wp-admin/admin-ajax.php',
+                '/wp-admin/admin-post.php',
+                '/wp-admin/css/*',
+                '/wp-admin/js/*',
+                '/wp-admin/images/*',
               ],
             },
-            {
-              // Pretty permalinks: fall back to index.php when no file matches.
-              match: [
-                {
-                  file: {
-                    split_path: ['.php'],
-                    try_files: ['{http.request.uri.path}', '{http.request.uri.path}/index.php', 'index.php'],
-                    try_policy: 'first_exist_fallback',
-                  },
-                },
-              ],
-              handle: [{ handler: 'rewrite', uri: '{http.matchers.file.relative}' }],
-            },
-            {
-              match: [{ path: ['*.php'] }],
-              handle: [
-                {
-                  handler: 'reverse_proxy',
-                  transport: { protocol: 'fastcgi', split_path: ['.php'] },
-                  upstreams: [{ dial: `127.0.0.1:${site.fpmPort}` }],
-                },
-              ],
-            },
-            { handle: [{ handler: 'file_server' }] },
           ],
         },
+        { query: { wpdock_login: ['*'] } },
       ],
+      handle: [
+        {
+          handler: 'static_response',
+          status_code: 403,
+          headers: { 'Content-Type': ['text/html; charset=utf-8'], 'Cache-Control': ['no-store'] },
+          body:
+            '<!doctype html><meta charset="utf-8"><title>Not available</title>' +
+            '<p style="font:16px system-ui,sans-serif;margin:3em">Logging in isn’t available on a share link.</p>',
+        },
+      ],
+      terminal: true,
     }
+    await this.api('PUT', '/config/apps/http/servers/wpdock_http/routes/1', {
+      '@id': this.shareId(site.id),
+      match: [{ host: [host] }],
+      terminal: true,
+      handle: [{ handler: 'subroute', routes: [blocked, { handle: this.siteHandle(site) }] }],
+    })
+  }
+
+  async removeShare(siteId: string): Promise<void> {
+    const res = await this.request('DELETE', `/id/${this.shareId(siteId)}`)
+    if (res.status >= 300 && res.status !== 404 && !/unknown object ID/i.test(res.body)) {
+      throw new Error(`Caddy admin API DELETE share route: ${res.status} ${res.body.trim()}`)
+    }
+  }
+
+  private shareId(siteId: string) {
+    return `share-${siteId}`
   }
 
   async addSite(site: CaddySite): Promise<void> {

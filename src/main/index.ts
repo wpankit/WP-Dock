@@ -191,6 +191,8 @@ function registerIpc() {
   handle('live:inspect', async (live: LiveConnection) => (await probeLive(checkConnection(live))).info)
   handle('live:new-site', (input: PullNewSiteInput) => pullNewSite(manager, input))
   handle('live:pull', (id: string, live: LiveConnection, opts: PullOptions) => pullSite(manager, id, live, opts))
+  handle('share:start', (id: string) => manager.shares.start(id))
+  handle('share:stop', (id: string) => manager.shares.stop(id))
   handle('import:inspect-wpress', async (file: string): Promise<WpressInfo> => {
     if (!path.isAbsolute(file) || !isWpress(file)) throw new Error('Choose a .wpress file')
     const c = await readWpress(file)

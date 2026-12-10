@@ -91,6 +91,8 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 - **Pull from a live site over SSH**: copy a live site into a new local site, or pull its database
   and files again into one you have, with a backup first
 - **Export** a site as a zip that imports back into WP Dock or onto any host
+- **Share link**: a temporary public `https://` link to a running site, through a Cloudflare quick
+  tunnel (no account needed), to show it to a client. Logging in is turned off on the link
 - **Backups** with one-click restore, **automatic daily or weekly backups**, quick **database
   checkpoints** to roll back to, and **clones** for trying risky changes
 
@@ -128,6 +130,7 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 
    On macOS 14 you can instead Control-click WP Dock in Applications, choose **Open**, then **Open**
    again.
+
 4. If you use Local, quit it before starting WP Dock, or choose **Alternate ports** in WP Dock's
    Settings so both can run at once (see [Addresses and ports](#addresses-and-ports)).
 
@@ -220,11 +223,11 @@ app.
 
 **Settings** (bottom of the sidebar) → **Web ports** has three choices:
 
-| Choice | Ports | Addresses look like |
-| --- | --- | --- |
-| **Standard** | 80 and 443 | `http://<name>.localhost` |
-| **Alternate** | 8880 and 8443 | `http://<name>.localhost:8880`, to run next to Local |
-| **Custom** | any two from 1024 to 65535 | `http://<name>.localhost:<port>` |
+| Choice        | Ports                      | Addresses look like                                  |
+| ------------- | -------------------------- | ---------------------------------------------------- |
+| **Standard**  | 80 and 443                 | `http://<name>.localhost`                            |
+| **Alternate** | 8880 and 8443              | `http://<name>.localhost:8880`, to run next to Local |
+| **Custom**    | any two from 1024 to 65535 | `http://<name>.localhost:<port>`                     |
 
 WP Dock refuses ports browsers won't open (such as 6000 or 10080), its own internal ports, and the
 range its sites use (19099 to 21099 by default). Before switching, it checks the new ports are free
@@ -379,6 +382,32 @@ now. It works on stopped sites too: WP Dock starts just the database for the job
 - **Clone** (Overview → Clone): a copy of the site under a new name, with its own database server
   and address.
 
+### Share link
+
+**Overview → Share link → Share** gives a running site a temporary public address such as
+`https://some-random-words.trycloudflare.com`, through one of Cloudflare's free
+[quick tunnels](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/).
+There's no account to make. Send the link to anyone who needs to see the site; while it's open,
+the site's header says **Shared publicly**.
+
+- **Logging in is turned off on the link.** `wp-login.php`, wp-admin (apart from `admin-ajax.php`
+  and `admin-post.php`, which front-end forms use), XML-RPC and one-click login all answer 403 there,
+  so a local site's simple admin password is never offered to the internet. Visitors see the site
+  as a logged-out visitor would. You keep using the site locally as usual.
+- **Nothing in the site changes.** For requests that come through the link, a small must-use plugin
+  (`wpdock-share.php`, only there while sharing) serves WordPress at the link's address. It rewrites
+  the local address in pages, redirects and REST responses. The database isn't touched. Static files
+  that hard-code the local address, such as CSS a page builder wrote to `uploads`, still point at it.
+- **It lasts until you stop sharing**, stop the site or quit WP Dock. Each share gets a new
+  address.
+- WP Dock downloads Cloudflare's `cloudflared` (about 20 MB) the first time you share. It comes
+  from [Cloudflare's GitHub releases](https://github.com/cloudflare/cloudflared/releases), and WP
+  Dock checks its SHA-256 against the one GitHub lists for it. It's kept in
+  `~/Library/Application Support/WP Dock/cloudflared/` and run with its own empty config, so your own
+  `~/.cloudflared` setup isn't used or changed. Its log is the site's `logs/cloudflared.log`.
+- Quick tunnels are meant for testing and demos: Cloudflare may limit how many you open, and
+  doesn't promise they stay up.
+
 ### Logs and debugging
 
 The **Logs** tab shows the last 256 KB of the PHP error log, WordPress's `debug.log`, the web
@@ -439,24 +468,24 @@ a tool, it opens in the background and the call carries on.
 
 ### What Claude can do
 
-| Tool | What it does |
-| --- | --- |
-| `list_sites` | Every site with its URL, status, folder, versions and WordPress folder, plus the PHP, MySQL and web server versions on offer |
-| `get_site` | One site in detail: admin user, database credentials and port, PHP limits, WP_DEBUG, log paths, backups |
-| `start_site`, `stop_site` | Start or stop a site |
-| `run_wp_cli` | Any WP-CLI command on a site (2 minutes by default, up to 15) |
-| `read_log` | The last lines of the PHP, `debug.log`, web server, PHP-FPM or MySQL log |
-| `query_database` | Read-only SQL (up to 500 rows) |
-| `create_site` | A new site, optionally in a folder (made if it doesn't exist) or from a blueprint |
-| `change_environment` | Switch PHP, MySQL or web server, or turn HTTPS or Xdebug on or off |
-| `set_wp_debug` | Turn WP_DEBUG logging on or off |
-| `create_backup` | Back up a site's files and database |
-| `checkpoint_database` | Save just the database, quickly, before a risky change |
-| `list_backups` | A site's backups and checkpoints, newest first, with their ids |
-| `restore_backup` | Restore a backup, or roll the database back to a checkpoint. The state before is saved first, so it can be undone |
-| `list_plugins` | A site's plugins and themes, with their status, version and available updates |
-| `update_plugins` | Update plugins and themes (named ones, or every one with an update), backing up first |
-| `update_wordpress` | Update WordPress core and its database to the latest (or a newer) release, backing up first |
+| Tool                      | What it does                                                                                                                 |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `list_sites`              | Every site with its URL, status, folder, versions and WordPress folder, plus the PHP, MySQL and web server versions on offer |
+| `get_site`                | One site in detail: admin user, database credentials and port, PHP limits, WP_DEBUG, log paths, backups                      |
+| `start_site`, `stop_site` | Start or stop a site                                                                                                         |
+| `run_wp_cli`              | Any WP-CLI command on a site (2 minutes by default, up to 15)                                                                |
+| `read_log`                | The last lines of the PHP, `debug.log`, web server, PHP-FPM or MySQL log                                                     |
+| `query_database`          | Read-only SQL (up to 500 rows)                                                                                               |
+| `create_site`             | A new site, optionally in a folder (made if it doesn't exist) or from a blueprint                                            |
+| `change_environment`      | Switch PHP, MySQL or web server, or turn HTTPS or Xdebug on or off                                                           |
+| `set_wp_debug`            | Turn WP_DEBUG logging on or off                                                                                              |
+| `create_backup`           | Back up a site's files and database                                                                                          |
+| `checkpoint_database`     | Save just the database, quickly, before a risky change                                                                       |
+| `list_backups`            | A site's backups and checkpoints, newest first, with their ids                                                               |
+| `restore_backup`          | Restore a backup, or roll the database back to a checkpoint. The state before is saved first, so it can be undone            |
+| `list_plugins`            | A site's plugins and themes, with their status, version and available updates                                                |
+| `update_plugins`          | Update plugins and themes (named ones, or every one with an update), backing up first                                        |
+| `update_wordpress`        | Update WordPress core and its database to the latest (or a newer) release, backing up first                                  |
 
 Claude can also read and edit a site's files directly with its own tools, using the WordPress folder
 `list_sites` gives it. Sites are named by their name, address or id.
@@ -589,16 +618,17 @@ Electron main process (src/main)
 
 ### Where things live
 
-| What | Where |
-| --- | --- |
-| Sites | `~/WP Dock Sites/<site>/` (`public/` is the WordPress root, plus `conf/` and `logs/`) |
-| App data (`sites.json`, `settings.json`, `folders.json`, `blueprints.json`) | `~/Library/Application Support/WP Dock/` |
-| MySQL data | `~/Library/Application Support/WP Dock/mysql/<site>/` |
-| Backups | `~/Library/Application Support/WP Dock/backups/<site>/` |
-| Snapshot blueprints | `~/Library/Application Support/WP Dock/blueprints/<id>/` |
-| Downloaded PHP and MySQL versions | `~/Library/Application Support/WP Dock/services/` |
-| Router, Mailpit and AI tool logs | `~/Library/Application Support/WP Dock/logs/` |
-| Site logs (PHP, FPM, web server, MySQL) | `~/WP Dock Sites/<site>/logs/` |
+| What                                                                        | Where                                                                                 |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Sites                                                                       | `~/WP Dock Sites/<site>/` (`public/` is the WordPress root, plus `conf/` and `logs/`) |
+| App data (`sites.json`, `settings.json`, `folders.json`, `blueprints.json`) | `~/Library/Application Support/WP Dock/`                                              |
+| MySQL data                                                                  | `~/Library/Application Support/WP Dock/mysql/<site>/`                                 |
+| Backups                                                                     | `~/Library/Application Support/WP Dock/backups/<site>/`                               |
+| Snapshot blueprints                                                         | `~/Library/Application Support/WP Dock/blueprints/<id>/`                              |
+| Downloaded PHP and MySQL versions                                           | `~/Library/Application Support/WP Dock/services/`                                     |
+| `cloudflared`, for share links                                              | `~/Library/Application Support/WP Dock/cloudflared/`                                  |
+| Router, Mailpit and AI tool logs                                            | `~/Library/Application Support/WP Dock/logs/`                                         |
+| Site logs (PHP, FPM, web server, MySQL)                                     | `~/WP Dock Sites/<site>/logs/`                                                        |
 
 `settings.json` holds the sites folder, the ports (`http`, `https`, `caddyAdmin`, `mailpitSmtp`,
 `mailpitUi`, `siteBase`), `aiAccess`, and the menu bar switches (`menuBar`, `keepRunningInMenuBar`).
@@ -624,9 +654,13 @@ WP Dock has no accounts, no analytics and no telemetry. It only goes online to:
 - download a PHP or MySQL version the first time a site needs one that isn't bundled: PHP 8.x from
   `dl.static-php.dev`, MySQL 8.x from `cdn.mysql.com`, and PHP 7.4 and MySQL 5.7, which WP Dock
   builds itself, from WP Dock's own releases on GitHub (`github.com/wpankit/WP-Dock`);
+- download Cloudflare's `cloudflared` from its GitHub releases (`github.com/cloudflare/cloudflared`)
+  the first time you share a site, and, while a share link is open, keep a connection to Cloudflare
+  that brings the link's visitors to that site (and only to it);
 - connect over SSH to the server you enter, when you check a live site's connection or pull from it.
 
-Your sites, databases and logs stay on your Mac. The AI tools only work through a local socket, and
+Your sites, databases and logs stay on your Mac; a site you share is only reachable through its link
+while the link is open. The AI tools only work through a local socket, and
 only when you've connected an AI app yourself.
 
 ## Build from source

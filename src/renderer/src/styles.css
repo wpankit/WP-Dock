@@ -923,6 +923,32 @@ dd code {
   font-size: 12.5px;
 }
 
+.tools-row > .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.share-row.on {
+  border-color: rgb(20 184 166 / 45%);
+}
+
+.tools-row .share-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 2px;
+  color: var(--text);
+}
+
+.tools-row .share-error {
+  color: var(--red);
+}
+
+.env-chips .chip-shared {
+  background: rgb(20 184 166 / 16%);
+  color: var(--teal);
+}
+
 .segmented {
   display: inline-flex;
   background: var(--code-bg);

@@ -6,6 +6,8 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
 ### Added
 
 - **Import All-in-One WP Migration backups** (`.wpress`). Choose one under **Import**: WP Dock shows
@@ -117,7 +119,8 @@ First public release, for Apple silicon Macs on macOS 14 or later.
 - A Claude connector (MCP) for Claude Desktop and Claude Code, with an on/off switch and an
   activity log.
 
-[Unreleased]: https://github.com/wpankit/WP-Dock/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/wpankit/WP-Dock/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/wpankit/WP-Dock/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/wpankit/WP-Dock/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/wpankit/WP-Dock/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wpankit/WP-Dock/releases/tag/v0.1.0

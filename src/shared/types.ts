@@ -274,6 +274,16 @@ export interface BlueprintSettings {
   folder?: string
 }
 
+/** A WordPress Playground blueprint.json imported into a blueprint; its steps run after the settings. */
+export interface PlaygroundSteps {
+  /** The blueprint.json as it was imported, so it can be exported unchanged. */
+  json: Record<string, unknown>
+  /** What it does here, one line per step. */
+  summary: string[]
+  /** Steps WP Dock can't run (multisite, HTTP requests…); they're skipped. */
+  skipped: string[]
+}
+
 /**
  * A recipe for new sites. A "settings" blueprint describes the setup (and can be shared as a JSON
  * file); a "snapshot" also holds a saved copy of a site's files and database, and new sites start as
@@ -288,6 +298,8 @@ export interface Blueprint {
   builtIn?: boolean
   createdAt: string
   settings: BlueprintSettings
+  /** Imported from a WordPress Playground blueprint.json: its steps, run after the settings. */
+  playground?: PlaygroundSteps
   snapshot?: {
     /** Name of the site it was saved from. */
     from: string
@@ -504,7 +516,10 @@ export interface WpDockApi {
   /** Asks first; resolves false if cancelled. */
   deleteBlueprint(id: string): Promise<boolean>
   /** Save a settings blueprint as a .json file; resolves with its path, or null if cancelled. */
-  exportBlueprint(id: string): Promise<string | null>
+  /** Save a blueprint as a file, in WP Dock's format or as Playground's blueprint.json. */
+  exportBlueprint(id: string, format?: 'wpdock' | 'playground'): Promise<string | null>
+  /** Open a blueprint in WordPress Playground, in the browser. */
+  tryInPlayground(id: string): Promise<void>
   /** Pick a blueprint .json file and add it; resolves null if cancelled. */
   importBlueprint(): Promise<Blueprint | null>
   dismissTask(id: string): Promise<void>

@@ -85,7 +85,9 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 - **Migrate from Local** in one click, or tick several sites and migrate them in one go: files are
   copied with APFS clones (instant, no extra disk space) and nothing in Local is changed
 - **Blueprints** to set new sites up your way in one step: the environment, WordPress.org plugins and
-  theme, permalinks, timezone and WP_DEBUG, or a full snapshot of a site to start from
+  theme, permalinks, timezone and WP_DEBUG, or a full snapshot of a site to start from. WordPress
+  Playground `blueprint.json` files work too, both ways, so one blueprint works in Playground, Studio
+  and WP Dock
 - **Import** a `.zip` of a site with its SQL dump, from WP Dock, Local or any host, or an
   **All-in-One WP Migration** backup (`.wpress`), with no upload size limit
 - **Pull from a live site over SSH**: copy a live site into a new local site, or pull its database
@@ -305,7 +307,7 @@ A blueprint is a recipe for new sites. Pick one under **Blueprint** in the New s
   and a theme from WordPress.org (installed and activated), permalinks, timezone, "Discourage search
   engines", WP_DEBUG, HTTPS, Xdebug, PHP memory and upload limits, and a sidebar folder. **Clean
   start** removes the sample post, page and comment, Hello Dolly and Akismet. They're small and can
-  be shared: **⋯ → Export as File…** saves a `.wpdock-blueprint.json`, and **Import…** reads one.
+  be shared: **⋯ → Export for WP Dock…** saves a `.wpdock-blueprint.json`, and **Import…** reads one.
 - **Snapshots** keep a full copy of a site's files and database, including custom plugins, themes and
   content. New sites start as an exact copy, with their own address and database. They're stored in
   `~/Library/Application Support/WP Dock/blueprints/` and stay on your Mac.
@@ -318,6 +320,40 @@ A blueprint is a recipe for new sites. Pick one under **Blueprint** in the New s
 If a plugin or theme in a blueprint can't be installed (offline, or not on WordPress.org), the site
 is still created and its log says what was skipped. A blueprint that asks for a PHP or MySQL version
 this copy of WP Dock doesn't offer uses the nearest one, and the New site dialog says so.
+
+#### WordPress Playground blueprints
+
+[WordPress Playground](https://wordpress.org/playground/) and
+[Studio by WordPress.com](https://developer.wordpress.com/studio/) describe sites with a
+[`blueprint.json`](https://wordpress.github.io/wordpress-playground/blueprints/) file. WP Dock reads
+and writes them, so the same blueprint can set up a site in all three:
+
+- **Import…** in the Blueprints window takes a `blueprint.json` as well as WP Dock's own files. WP
+  Dock lists what it will do and which steps it can't, then adds it as a blueprint with a
+  **Playground** tag. New sites from it get the PHP and WordPress versions it asks for, then run its
+  steps with WP-CLI, in order.
+- **⋯ → Export as blueprint.json (Playground, Studio)…** saves a settings blueprint in Playground's
+  format: the PHP and WordPress versions, the plugins and theme, clean start, permalinks, timezone,
+  "Discourage search engines" and WP_DEBUG. Playground and Studio have no web server, MySQL version,
+  HTTPS, Xdebug, PHP limits or folders to set, so those are left out (WP Dock says which). A blueprint
+  imported from Playground is saved back exactly as it came.
+- **⋯ → Open in WordPress Playground** opens the blueprint in Playground in your browser, to try it
+  or share it. The blueprint goes in the part of the link after `#`, which browsers don't send to any
+  server.
+
+Steps WP Dock runs: `installPlugin` and `installTheme` (from WordPress.org or an `https://` zip),
+`activatePlugin`, `activateTheme`, `setSiteOptions`, `defineWpConfigConsts`, `wp-cli`, `runPHP`,
+`setSiteLanguage`, `importWxr`, `runSql`, `writeFile`, `writeFiles`, `mkdir`, `rm`, `rmdir`, `cp`,
+`mv`, `resetData` and `updateUserMeta`, plus the `plugins`, `siteOptions` and `constants`
+shorthands. Paths under `/wordpress/` mean the site's WordPress folder, and file steps can't reach
+outside it. `login`, `defineSiteUrl` and `runWpInstallationWizard` aren't needed (WP Dock installs
+WordPress and has one-click login). Multisite, starter content, `unzip`, `importWordPressFiles`,
+HTTP `request`s and `git:directory` resources are skipped, as are version 2 blueprints for now.
+
+Playground runs a blueprint inside your browser's sandbox; WP Dock runs it on your Mac, with your
+user's permissions. A blueprint that runs PHP code or WP-CLI commands, writes files or installs
+plugins from outside WordPress.org could do anything your user can, so WP Dock warns before
+importing one. Only import those from people you trust.
 
 ### Plugins and themes
 
@@ -704,7 +740,8 @@ WP Dock has no accounts, no analytics and no telemetry. It only goes online to:
   `api.wordpress.org` with the names and versions of the installed plugins and themes, as wp-admin
   does, and plugins with their own updater ask their own servers. Updates are downloaded from the
   same places;
-- install the plugins and theme a blueprint names, from WordPress.org, and, when you save a site as a
+- install the plugins and theme a blueprint names, from WordPress.org (a Playground blueprint can also
+  name `https://` zips and files to download, which WP Dock lists when you import it), and, when you save a site as a
   settings blueprint, ask `api.wordpress.org` which of its active plugins and theme it hosts (only
   their slugs are sent);
 - download a PHP or MySQL version the first time a site needs one that isn't bundled: PHP 8.x from

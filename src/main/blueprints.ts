@@ -6,6 +6,8 @@ import { MYSQL_VERSIONS, PHP_VERSIONS, nearestMysql, nearestPhp } from './catalo
 import { configureWpConfig, importDump, rewriteSiteUrl, wpVersionOf } from './importer'
 import { dataPath, sitePaths } from './paths'
 import { DEFAULT_PHP_LIMITS, validateLimits, wpCli } from './services/php'
+import { isPlaygroundBlueprint, readPlaygroundBlueprint, runPlaygroundSteps, toPlaygroundJson } from './playground'
+import type { PlaygroundRead } from './playground'
 import { cloneDir, type SiteManager } from './sites'
 import type { Task } from './tasks'
 import { run } from './util/proc'
@@ -208,39 +210,81 @@ export async function deleteBlueprint(m: SiteManager, id: string, trash: (p: str
   m.saveBlueprints()
 }
 
-/** The JSON written when a blueprint is shared. Snapshots can't be: their files and database stay on this Mac. */
-export function blueprintFile(m: SiteManager, id: string): { name: string; text: string } {
+/**
+ * The file written when a blueprint is shared: WP Dock's own format, or Playground's blueprint.json
+ * (which Studio reads too). `left` lists settings Playground has no equivalent for. Snapshots can't be
+ * shared: their files and database stay on this Mac.
+ */
+export function blueprintFile(
+  m: SiteManager,
+  id: string,
+  format: 'wpdock' | 'playground' = 'wpdock',
+): { name: string; text: string; left: string[] } {
   const bp = findBlueprint(m, id)
   if (bp.kind === 'snapshot') {
     throw new Error("Snapshot blueprints hold a whole site, so they can't be saved as a file. Export the site instead.")
   }
+  if (format === 'playground' || bp.playground) {
+    const { json, left } = toPlaygroundJson(bp)
+    return { name: bp.name, text: JSON.stringify(json, null, 2) + '\n', left }
+  }
   const file = { wpdockBlueprint: FILE_FORMAT, name: bp.name, description: bp.description, settings: bp.settings }
-  return { name: bp.name, text: JSON.stringify(file, null, 2) + '\n' }
+  return { name: bp.name, text: JSON.stringify(file, null, 2) + '\n', left: [] }
 }
 
-/** Add a blueprint from a shared JSON file's text. */
-export function importBlueprintFile(m: SiteManager, text: string): Blueprint {
+/**
+ * Read a shared blueprint file: WP Dock's own format, or a Playground blueprint.json. Nothing is
+ * added until addBlueprint(), so a Playground blueprint's steps can be shown first.
+ */
+export function readBlueprintFile(
+  m: SiteManager,
+  text: string,
+  fileName = '',
+): { bp: Blueprint; playground?: PlaygroundRead } {
   let data: Record<string, unknown>
   try {
     data = JSON.parse(text) as Record<string, unknown>
   } catch {
-    throw new Error("That file isn't a WP Dock blueprint (it isn't valid JSON)")
+    throw new Error("That file isn't a blueprint (it isn't valid JSON)")
   }
-  if (!data || typeof data !== 'object' || typeof data.settings !== 'object' || data.wpdockBlueprint === undefined) {
-    throw new Error("That file isn't a WP Dock blueprint")
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error("That file isn't a blueprint")
+  const base = { id: newId(), kind: 'settings' as const, createdAt: new Date().toISOString() }
+
+  if (isPlaygroundBlueprint(data)) {
+    const read = readPlaygroundBlueprint(data)
+    const fromFile = path
+      .basename(fileName)
+      .replace(/\.json$/i, '')
+      .replace(/[._-]+/g, ' ')
+      .trim()
+    const name = read.name || (fromFile && fromFile.toLowerCase() !== 'blueprint' ? fromFile : 'Playground blueprint')
+    const bp: Blueprint = {
+      ...base,
+      name: freeName(m, name),
+      description: read.description ?? '',
+      settings: cleanSettings(read.settings),
+      playground: read.playground,
+    }
+    return { bp, playground: read }
+  }
+
+  if (typeof data.settings !== 'object' || data.wpdockBlueprint === undefined) {
+    throw new Error("That file isn't a WP Dock or WordPress Playground blueprint")
   }
   if (Number(data.wpdockBlueprint) > FILE_FORMAT) {
     throw new Error('That blueprint was made by a newer WP Dock. Update WP Dock to use it.')
   }
   const name = asString(data.name, 80) || 'Imported blueprint'
   const bp: Blueprint = {
-    id: newId(),
+    ...base,
     name: freeName(m, name),
     description: asString(data.description, 300) ?? '',
-    kind: 'settings',
-    createdAt: new Date().toISOString(),
     settings: cleanSettings(data.settings),
   }
+  return { bp }
+}
+
+export function addBlueprint(m: SiteManager, bp: Blueprint): Blueprint {
   m.blueprints.unshift(bp)
   m.saveBlueprints()
   return bp
@@ -340,6 +384,10 @@ async function applySettings(m: SiteManager, site: Site, bp: Blueprint, task: Ta
   if (s.wpDebug) {
     task.log('WP_DEBUG on, logging to wp-content/debug.log')
     await m.setWpDebug(site.id, true)
+  }
+  if (bp.playground) {
+    task.log('Running the Playground blueprint’s steps…')
+    await runPlaygroundSteps(site, bp.playground, task, problems)
   }
   task.log(problems.length ? `Blueprint applied, except: ${problems.join('; ')}` : `Blueprint “${bp.name}” applied`)
 }

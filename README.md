@@ -142,10 +142,16 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 
 ### Updating
 
-Quit WP Dock, download the new DMG and drag the new app over the old one in Applications. Your
-sites, databases and settings live outside the app, so they're kept. There's no auto-update yet: to
-hear about new versions, click **Watch → Custom → Releases** on the
-[GitHub page](https://github.com/wpankit/WP-Dock).
+WP Dock tells you when a new version is out: once a day it asks GitHub for the latest release, and
+shows a notice at the bottom of the sidebar when it's newer than yours. **WP Dock → Check for
+Updates…** checks right away. It never downloads or installs anything by itself, and you can turn the
+daily check off in **Settings → Check for updates**.
+
+To update, click **Download…** in the notice (or go to the
+[latest release](https://github.com/wpankit/WP-Dock/releases/latest)), quit WP Dock, and drag the new
+app over the old one in Applications. Your sites, databases and settings live outside the app, so
+they're kept. Versions before 0.3.2 don't have the notice: to hear about new versions there, click
+**Watch → Custom → Releases** on the [GitHub page](https://github.com/wpankit/WP-Dock).
 
 ### Uninstalling
 
@@ -804,6 +810,8 @@ closed if you ever need to.
 
 WP Dock has no accounts, no analytics and no telemetry. It only goes online to:
 
+- check once a day whether a newer WP Dock is out (`api.github.com`; only the app's version is sent,
+  in the User-Agent), unless you turn that off in **Settings → Check for updates**;
 - check the list of WordPress versions (`api.wordpress.org`, at most once an hour) and download
   WordPress itself, through WP-CLI, when you create, import or update a site;
 - check a site's plugins and themes for updates, through WP-CLI, when its Plugins tab opens, when you

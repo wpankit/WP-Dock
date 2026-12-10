@@ -139,6 +139,19 @@ export interface Settings {
   menuBar: boolean
   /** Closing the window leaves WP Dock (and its running sites) in the menu bar instead of quitting. */
   keepRunningInMenuBar: boolean
+  /** Once a day, ask GitHub whether a newer WP Dock is out. */
+  updateCheck: boolean
+}
+
+/** Whether a newer WP Dock is out, from the daily check or Check for Updates. */
+export interface AppUpdateState {
+  /** This copy's version. */
+  current: string
+  /** The newest release on GitHub, when it's newer than this copy. */
+  available: { version: string; url: string } | null
+  /** When the last check finished (ISO), and why it failed if it did. */
+  checkedAt: string | null
+  error: string | null
 }
 
 export interface McpInfo {
@@ -243,6 +256,7 @@ export interface AppState {
   httpsTrusted: boolean
   missingBinaries: string[]
   packaged: boolean
+  appUpdate: AppUpdateState
 }
 
 export interface CreateSiteInput {
@@ -549,6 +563,9 @@ export interface WpDockApi {
   mcpInfo(): Promise<McpInfo>
   setAiAccess(on: boolean): Promise<McpInfo>
   setMenuBar(opts: { show: boolean; keepRunning: boolean }): Promise<void>
+  setUpdateCheck(on: boolean): Promise<void>
+  /** Ask GitHub now; the answer arrives in AppState.appUpdate. */
+  checkForUpdates(): Promise<void>
   /** Adds WP Dock to Claude Desktop's MCP servers; resolves with the config file's path. */
   addToClaudeDesktop(): Promise<string>
   /** Adds WP Dock to Claude Code for every folder (and removes wp-dock entries that point elsewhere). */

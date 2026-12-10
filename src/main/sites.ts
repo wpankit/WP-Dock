@@ -60,6 +60,7 @@ import {
 } from './store'
 import { Task, TaskList } from './tasks'
 import { AiSessions } from './ai-sessions'
+import { AppUpdates } from './app-update'
 import { ShareManager } from './share'
 import { findFreePort, isPortFree, reapOrphans, run, waitForPort, type ManagedProcess } from './util/proc'
 import { installMuPlugin } from './wp-assets'
@@ -142,6 +143,8 @@ export class SiteManager {
   readonly shares: ShareManager
   /** What AI sessions changed on each site, so it can be undone. */
   readonly ai: AiSessions
+  /** Whether a newer WP Dock is out. */
+  readonly appUpdates: AppUpdates
   readonly runDir = dataPath('run')
 
   constructor() {
@@ -161,6 +164,7 @@ export class SiteManager {
     this.shares.clearLeftovers(this.sites)
     this.ai = new AiSessions(this)
     this.ai.load(this.sites)
+    this.appUpdates = new AppUpdates(() => this.settings.updateCheck, this.changed)
 
     const watch = (name: ServiceName, svc: { onExit(fn: (c: number | null) => void): void }) =>
       svc.onExit((code) => {
@@ -214,6 +218,7 @@ export class SiteManager {
       httpsTrusted: this.httpsTrusted,
       missingBinaries: this.missingBinaries(),
       packaged: app.isPackaged,
+      appUpdate: this.appUpdates.state,
     }
   }
 

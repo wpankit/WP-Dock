@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ALTERNATE_WEB_PORTS, STANDARD_WEB_PORTS, webPortsMode, webPortsProblem } from '../../../shared/ports'
 import type { AppState, McpInfo, WebPortsMode } from '../../../shared/types'
 import { CopyButton, Modal, Toggle, errMsg } from './common'
+import { ago } from './PluginsTab'
 
 const OPTIONS: Array<{ mode: WebPortsMode; title: string; detail: string }> = [
   {
@@ -121,6 +122,7 @@ export function SettingsDialog({ state, onClose }: { state: AppState; onClose():
         {error && <div className="banner error">{error}</div>}
       </form>
       <MenuBarSettings state={state} />
+      <UpdateSettings state={state} />
       <AiTools />
       <div className="modal-actions">
         <button type="button" className="btn" onClick={onClose}>
@@ -198,6 +200,68 @@ function MenuBarSettings({ state }: { state: AppState }) {
           />
         </div>
       )}
+      {error && <div className="banner error">{error}</div>}
+    </section>
+  )
+}
+
+/** Settings → Check for updates: the daily check for a newer WP Dock, and Check now. */
+function UpdateSettings({ state }: { state: AppState }) {
+  const api = window.wpdock
+  const { current, available, checkedAt, error: failed } = state.appUpdate
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await fn()
+    } catch (err) {
+      setError(errMsg(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const status = busy
+    ? 'Checking…'
+    : available
+      ? `WP Dock ${available.version} is available. You have ${current}.`
+      : failed
+        ? `The last check didn’t work: ${failed}`
+        : checkedAt
+          ? `You have the newest version, ${current}. Checked ${ago(checkedAt)}.`
+          : `You have WP Dock ${current}.`
+  return (
+    <section className="ai-tools">
+      <div className="ai-head">
+        <div>
+          <strong>Check for updates</strong>
+          <small>
+            Once a day, WP Dock asks GitHub whether a newer version is out, and tells you in the sidebar. It doesn’t
+            download or install anything by itself.
+          </small>
+        </div>
+        <Toggle
+          checked={state.settings.updateCheck}
+          disabled={busy}
+          label="Check for updates"
+          onChange={(on) => void act(() => api.setUpdateCheck(on))}
+        />
+      </div>
+      <div className="ai-row">
+        <div>
+          <small>{status}</small>
+        </div>
+        {available ? (
+          <button type="button" className="btn small" onClick={() => window.open(available.url)}>
+            Download…
+          </button>
+        ) : (
+          <button type="button" className="btn small" disabled={busy} onClick={() => void act(api.checkForUpdates)}>
+            Check now
+          </button>
+        )}
+      </div>
       {error && <div className="banner error">{error}</div>}
     </section>
   )

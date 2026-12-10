@@ -80,6 +80,8 @@ const api: WpDockApi = {
   mcpInfo: () => invoke('mcp:info'),
   setAiAccess: (on) => invoke('mcp:set-enabled', on),
   setMenuBar: (opts) => invoke('settings:menu-bar', opts),
+  setUpdateCheck: (on) => invoke('settings:update-check', on),
+  checkForUpdates: () => invoke('app:check-updates'),
   addToClaudeDesktop: () => invoke('mcp:add-claude-desktop'),
   connectClaudeCode: () => invoke('mcp:connect-claude-code'),
 }

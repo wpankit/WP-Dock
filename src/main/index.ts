@@ -1,4 +1,13 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  shell,
+  type MenuItemConstructorOptions,
+  type MessageBoxOptions,
+} from 'electron'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -113,6 +122,32 @@ function createWindow() {
   win.on('closed', () => (win = null))
 }
 
+/** WP Dock → Check for Updates…: ask GitHub now, and say what it found. */
+async function checkForUpdatesFromMenu() {
+  const show = (opts: MessageBoxOptions) => (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))
+  await manager.appUpdates.check()
+  const { current, available, error } = manager.appUpdates.state
+  if (error) {
+    await show({ type: 'warning', message: 'WP Dock couldn’t check for updates', detail: error })
+    return
+  }
+  if (!available) {
+    await show({ type: 'info', message: 'WP Dock is up to date', detail: `${current} is the newest version.` })
+    return
+  }
+  const { response } = await show({
+    type: 'info',
+    buttons: ['Download…', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+    message: `WP Dock ${available.version} is available`,
+    detail:
+      `You have ${current}. Download the new version from GitHub, quit WP Dock, and drag the new app over ` +
+      'this one in Applications. Your sites and settings are kept.',
+  })
+  if (response === 0) void shell.openExternal(available.url)
+}
+
 function buildMenu() {
   app.setAboutPanelOptions({
     applicationName: 'WP Dock',
@@ -128,7 +163,21 @@ function buildMenu() {
     ? []
     : [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }]
   const template: MenuItemConstructorOptions[] = [
-    { role: 'appMenu' },
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { label: 'Check for Updates…', click: () => void checkForUpdatesFromMenu() },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
     { role: 'fileMenu' },
     { role: 'editMenu' },
     {
@@ -517,6 +566,14 @@ function registerIpc() {
     menuBar.apply(manager.settings.menuBar)
     manager.changed()
   })
+  handle('settings:update-check', (on: boolean) => {
+    manager.settings.updateCheck = !!on
+    saveSettings(manager.settings)
+    if (on) void manager.appUpdates.check()
+    else manager.appUpdates.clear()
+    manager.changed()
+  })
+  handle('app:check-updates', () => manager.appUpdates.check())
   handle('wp:update', async (id: string, version?: string) => {
     const site = manager.get(id)
     const target = version || (await wordpressVersions())[0]
@@ -545,6 +602,7 @@ app.whenReady().then(() => {
   manager.onStarted((id) => checkUpdatesLater(manager, id))
   autoBackups = new AutoBackups(manager)
   autoBackups.start()
+  manager.appUpdates.start()
   menuBar = new MenuBar(manager, { open: showWindow, quit: () => app.quit() })
   menuBar.apply(manager.settings.menuBar)
   if (manager.settings.aiAccess) {
@@ -587,6 +645,7 @@ app.on('before-quit', (e) => {
   e.preventDefault()
   quitting = true
   autoBackups?.stop()
+  manager.appUpdates.stop()
   void control?.stop()
   manager
     .shutdown()

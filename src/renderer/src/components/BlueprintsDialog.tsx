@@ -45,6 +45,15 @@ export function blueprintSummary(bp: Blueprint): string[] {
     s.folder && `folder “${s.folder}”`,
   ].filter(Boolean) as string[]
   if (extras.length) out.push(extras.join(', ').replace(/^./, (c) => c.toUpperCase()))
+  if (bp.playground) {
+    const steps = bp.playground.summary
+    out.push(
+      steps.length
+        ? `Playground steps: ${steps.slice(0, 4).join('; ')}${steps.length > 4 ? `; and ${steps.length - 4} more` : ''}`
+        : 'No Playground steps WP Dock can run',
+    )
+    if (bp.playground.skipped.length) out.push(`Skipped here: ${bp.playground.skipped.join('; ')}`)
+  }
   return out
 }
 
@@ -75,8 +84,14 @@ export function BlueprintsDialog({ state, run, onClose, onUse }: Props) {
 
   const more = async (bp: Blueprint) => {
     const items: MenuItemSpec[] = [
-      { id: 'duplicate', label: 'Duplicate…', enabled: bp.kind === 'settings' },
-      { id: 'export', label: 'Export as File…', enabled: bp.kind === 'settings' },
+      { id: 'duplicate', label: 'Duplicate…', enabled: bp.kind === 'settings' && !bp.playground },
+      { id: 'export', label: 'Export for WP Dock…', enabled: bp.kind === 'settings' && !bp.playground },
+      {
+        id: 'export-playground',
+        label: 'Export as blueprint.json (Playground, Studio)…',
+        enabled: bp.kind === 'settings',
+      },
+      { id: 'playground', label: 'Open in WordPress Playground', enabled: bp.kind === 'settings' },
       { type: 'separator' },
       { id: 'delete', label: 'Delete…' },
     ]
@@ -84,7 +99,11 @@ export function BlueprintsDialog({ state, run, onClose, onUse }: Props) {
       case 'duplicate':
         return setEditing({ base: bp, duplicate: true })
       case 'export':
-        return run('Export blueprint', () => api.exportBlueprint(bp.id))
+        return run('Export blueprint', () => api.exportBlueprint(bp.id, 'wpdock'))
+      case 'export-playground':
+        return run('Export blueprint', () => api.exportBlueprint(bp.id, 'playground'))
+      case 'playground':
+        return run('Open in Playground', () => api.tryInPlayground(bp.id))
       case 'delete':
         return run('Delete blueprint', () => api.deleteBlueprint(bp.id))
     }
@@ -100,6 +119,7 @@ export function BlueprintsDialog({ state, run, onClose, onUse }: Props) {
           {bp.name}
           {bp.builtIn && <span className="tag">starter</span>}
           {bp.kind === 'snapshot' && <span className="tag live">snapshot</span>}
+          {bp.playground && <span className="tag">Playground</span>}
         </strong>
         {bp.description && <span className="small">{bp.description}</span>}
         {blueprintSummary(bp).map((line) => (
@@ -129,7 +149,8 @@ export function BlueprintsDialog({ state, run, onClose, onUse }: Props) {
       <p className="muted small">
         A blueprint sets new sites up your way: the environment, plugins and a theme from WordPress.org, and settings
         such as permalinks, timezone and WP_DEBUG. A snapshot also keeps a full copy of a site, so new sites start as
-        that copy. To make one from a site, right-click it in the sidebar and choose Save as Blueprint.
+        that copy. To make one from a site, right-click it in the sidebar and choose Save as Blueprint. Import also
+        reads blueprint.json files from WordPress Playground and Studio, and ⋯ saves yours as one.
       </p>
       <div className="bp-toolbar">
         <button className="btn" onClick={() => setEditing({ base: null, duplicate: false })}>
@@ -431,6 +452,13 @@ function BlueprintEditor({
           </label>
         </div>
 
+        {base?.playground && !duplicate && (
+          <p className="muted small">
+            After these settings, new sites also run the {base.playground.summary.length} steps from its Playground
+            blueprint
+            {base.playground.summary.length ? `: ${base.playground.summary.join('; ')}` : ''}.
+          </p>
+        )}
         {error && <div className="banner error">{error}</div>}
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onDone}>

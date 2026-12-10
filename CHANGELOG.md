@@ -31,6 +31,12 @@ All notable changes to WP Dock are listed here. The format is based on
   `list_ai_changes` and `undo_ai_changes` tools.
 - **WordPress abilities for Claude**. The new `list_abilities` and `run_ability` tools let Claude use
   the abilities WordPress and a site's plugins register through the Abilities API (WordPress 6.9+).
+- **WordPress Playground blueprints**. **Blueprints → Import…** now reads Playground's `blueprint.json`
+  (version 1), the format Studio by WordPress.com uses too: new sites from it run its steps with
+  WP-CLI (plugins, themes, options, constants, WP-CLI commands, PHP code, content imports, SQL and file
+  steps, inside the site's folder), and the import lists what it will do, what it skips and whether it
+  runs code. **⋯ → Export as blueprint.json** saves a settings blueprint in Playground's format, and
+  **⋯ → Open in WordPress Playground** tries it in the browser.
 - **Scaffolding for Claude**. The new `scaffold` tool starts a plugin, a block with no build step, a
   block theme, a child theme, or PHPUnit tests for a plugin or theme.
 

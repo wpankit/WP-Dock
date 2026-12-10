@@ -43,6 +43,7 @@ export function loadSettings(): Settings {
     aiAccess: saved.aiAccess !== false,
     menuBar: saved.menuBar !== false,
     keepRunningInMenuBar: saved.keepRunningInMenuBar === true,
+    updateCheck: saved.updateCheck !== false,
   }
   if (!existsSync(file)) writeJson(file, settings)
   return settings

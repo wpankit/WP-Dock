@@ -24,6 +24,8 @@ type Dragging = { kind: 'site'; id: string; folder?: string } | { kind: 'folder'
 type DropTarget = string | 'out' | null
 
 const SETTLED = new Set(['running', 'stopped', 'error'])
+/** The version whose update notice the user put off with Later. */
+const LATER_KEY = 'wpdock.update-later'
 
 export function Sidebar({
   state,
@@ -38,6 +40,14 @@ export function Sidebar({
   run,
 }: Props) {
   const api = window.wpdock
+  // A new version's notice stays until the user downloads it or chooses Later; the next version shows again.
+  const update = state.appUpdate.available
+  const [laterFor, setLaterFor] = useState(() => localStorage.getItem(LATER_KEY))
+  const later = () => {
+    if (!update) return
+    localStorage.setItem(LATER_KEY, update.version)
+    setLaterFor(update.version)
+  }
   const router = state.services.caddy
   const [editing, setEditing] = useState<Editing>(null)
   const [dragging, setDragging] = useState<Dragging>(null)
@@ -376,6 +386,20 @@ export function Sidebar({
             </button>
             <button className="btn small ghost" onClick={onSettings}>
               {/\bports?\b/i.test(router.error ?? '') ? 'Change ports…' : 'Settings…'}
+            </button>
+          </div>
+        </div>
+      )}
+      {update && laterFor !== update.version && (
+        <div className="side-note" role="status">
+          <strong>WP Dock {update.version} is available</strong>
+          <p>Download it, quit WP Dock, then drag the new app over this one in Applications. Your sites are kept.</p>
+          <div className="side-row">
+            <button className="btn small primary" onClick={() => window.open(update.url)}>
+              Download…
+            </button>
+            <button className="btn small ghost" onClick={later}>
+              Later
             </button>
           </div>
         </div>

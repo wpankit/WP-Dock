@@ -6,6 +6,13 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **Update notice.** Once a day WP Dock asks GitHub whether a newer version is out, and shows a notice
+  at the bottom of the sidebar with a **Download…** button that opens the release. **WP Dock → Check
+  for Updates…** checks right away, and **Settings → Check for updates** turns the daily check off.
+  Only the app's version is sent, and nothing is downloaded or installed by itself.
+
 ## [0.3.1] - 2026-12-10
 
 ### Changed

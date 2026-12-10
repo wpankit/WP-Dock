@@ -81,6 +81,7 @@ const api: WpDockApi = {
   setAiAccess: (on) => invoke('mcp:set-enabled', on),
   setMenuBar: (opts) => invoke('settings:menu-bar', opts),
   addToClaudeDesktop: () => invoke('mcp:add-claude-desktop'),
+  connectClaudeCode: () => invoke('mcp:connect-claude-code'),
 }
 
 contextBridge.exposeInMainWorld('wpdock', api)

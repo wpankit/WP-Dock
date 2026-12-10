@@ -1919,3 +1919,33 @@ select:not([multiple]):disabled {
 .action:disabled .icon {
   color: var(--muted);
 }
+
+/* ---- Settings → AI tools: the Claude Code command, shown whole so it can't be half-copied ---- */
+.ai-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.command-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.command-box code {
+  flex: 1;
+  min-width: 0;
+  background: var(--code-bg);
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+}
+
+.ai-tools .banner {
+  margin: 0;
+}

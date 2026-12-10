@@ -227,7 +227,7 @@ WP Dock runs**, or switch WP Dock to other ports. If the ports are taken, the si
 app has them, with **Retry** and **Change ports…** buttons. WP Dock never stops or reconfigures that
 app.
 
-![Settings with the web port choices and the AI tools section](docs/screenshots/settings.png)
+![Settings with the AI tools section: Connect buttons for Claude Desktop and Claude Code, the Claude Code command, and Copy JSON for other MCP apps](docs/screenshots/settings.png)
 
 **Settings** (bottom of the sidebar) → **Web ports** has three choices:
 
@@ -494,19 +494,86 @@ PHP 8.4". No API key is involved; the AI app talks to WP Dock on your Mac only.
 
 ### Connect it
 
-Open **Settings** (bottom of the sidebar) → **AI tools**:
+**Allow AI tools** (Settings → AI tools) is on by default. WP Dock doesn't need to be open: if it
+isn't when Claude calls a tool, it opens in the background and the call carries on.
 
-- **Claude Desktop**: press **Connect**. WP Dock adds a `wp-dock` entry to
-  `~/Library/Application Support/Claude/claude_desktop_config.json`, keeping everything else in the
-  file, and saves the previous file next to it as `claude_desktop_config.json.wpdock-backup`. It
-  never overwrites a file it can't read. Restart Claude Desktop afterwards. If you move WP Dock to
-  another folder, the button changes to **Update**.
-- **Claude Code**: copy the `claude mcp add wp-dock …` command shown there and run it once in
-  Terminal.
+Connect from the copy of WP Dock in your **Applications** folder. The connection is the path to the
+app, so one made while WP Dock runs from its disk image or from Downloads stops working when that copy
+goes away (Settings warns you).
 
-The connector is WP Dock's own app binary running `mcp.js` in Node mode
-(`ELECTRON_RUN_AS_NODE=1`), so nothing else needs installing. If WP Dock isn't open when Claude calls
-a tool, it opens in the background and the call carries on.
+#### Claude Desktop (chats in the Claude app)
+
+1. In WP Dock, open **Settings** (bottom of the sidebar) and scroll to **AI tools**.
+2. Next to **Claude Desktop**, click **Connect**. It then says "Connected".
+3. Quit Claude completely with **⌘Q** (closing its window isn't enough) and open it again.
+4. Check it: Claude's **Settings → Developer** lists **wp-dock** as running. Start a new chat and ask
+   "List my WP Dock sites."
+
+**Connect** adds a `wp-dock` entry to `~/Library/Application Support/Claude/claude_desktop_config.json`,
+keeps everything else in the file, and saves the previous file next to it as
+`claude_desktop_config.json.wpdock-backup`. It never overwrites a file it can't read. If you move WP
+Dock to another folder, the button changes to **Update**.
+
+#### Claude Code (in Terminal, and the Code tab in the Claude app)
+
+1. Make sure Claude Code is installed for Terminal: `claude --version` should print a version. If it
+   says `command not found`, install it from [claude.com/claude-code](https://claude.com/claude-code).
+2. In WP Dock, open **Settings** → **AI tools**. Next to **Claude Code**, click **Connect**. It then
+   says "Connected in every folder".
+3. Start a new Claude Code session: run `claude` again in Terminal, or start a new session in the
+   Claude app's Code tab. Sessions that were already open don't pick up the connection.
+4. Check it: `claude mcp list` shows `wp-dock: … - ✔ Connected`, and `/mcp` inside a session lists
+   **wp-dock**. Then ask "List my WP Dock sites."
+
+**Connect** uses Claude Code's own command, `claude mcp add-json wp-dock … --scope user`, so the
+connection works in every folder. It also removes any other `wp-dock` entry that doesn't start WP
+Dock, including one made for a single folder, which would otherwise win in that folder.
+
+To do it by hand instead, click the copy button next to the command under **Claude Code** and paste it
+into Terminal as one line. Don't retype it: the paths contain spaces and must stay quoted. For WP Dock
+in Applications, the command is:
+
+```bash
+claude mcp add wp-dock --scope user --env ELECTRON_RUN_AS_NODE=1 -- '/Applications/WP Dock.app/Contents/MacOS/WP Dock' '/Applications/WP Dock.app/Contents/Resources/app.asar.unpacked/out/main/mcp.js'
+```
+
+#### Other MCP apps
+
+For Cursor, VS Code, Windsurf and other MCP apps, click **Copy JSON** next to **Other MCP apps** and
+paste it into the app's MCP settings. If the app already has an `mcpServers` block, add the `wp-dock`
+entry to it. For WP Dock in Applications, it is:
+
+```json
+{
+  "mcpServers": {
+    "wp-dock": {
+      "command": "/Applications/WP Dock.app/Contents/MacOS/WP Dock",
+      "args": ["/Applications/WP Dock.app/Contents/Resources/app.asar.unpacked/out/main/mcp.js"],
+      "env": { "ELECTRON_RUN_AS_NODE": "1" }
+    }
+  }
+}
+```
+
+The connector is WP Dock's own app binary running `mcp.js` in Node mode (`ELECTRON_RUN_AS_NODE=1`), so
+nothing else needs installing.
+
+#### If it doesn't connect
+
+- **Look at Settings → AI tools first.** It says whether each app is connected, and points out an
+  entry that starts another copy of WP Dock or nothing at all. **Update** or **Fix** puts it right.
+- **`claude mcp list` shows `wp-dock: … - ✘ Failed to connect`**, often with `ENOENT` and a path cut
+  off at a space, such as `/Users/you/Library/Application`. The entry isn't WP Dock's command: it was
+  retyped, split at a space, or pointed at Claude Desktop's config file. Click **Connect** in WP Dock,
+  which replaces it. To remove it yourself, run `claude mcp remove wp-dock` in the folder you added it
+  from.
+- **`command not found: claude`**: Claude Code isn't installed for Terminal. Install it, or use Claude
+  Desktop.
+- **Claude Desktop doesn't list wp-dock**: quit it with ⌘Q and open it again. If it lists wp-dock with
+  an error, its log is `~/Library/Logs/Claude/mcp-server-wp-dock.log`.
+- **Claude says "AI tools are turned off in WP Dock"**: turn on **Allow AI tools**.
+- **WP Dock's activity log** (**Show the activity log**) lists every request that reached WP Dock. If
+  your request isn't there, Claude never reached WP Dock, so the problem is one of the above.
 
 ### What Claude can do
 

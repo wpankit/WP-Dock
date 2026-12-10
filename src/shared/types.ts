@@ -147,8 +147,20 @@ export interface McpInfo {
   /** The connection AI tools use is open. */
   running: boolean
   claudeDesktop: 'not-installed' | 'not-added' | 'added' | 'outdated' | 'unreadable'
+  /** Claude Code (Terminal, and the Claude app's Code tab). */
+  claudeCode: {
+    state: 'not-installed' | 'not-added' | 'added' | 'outdated' | 'unreadable'
+    /** WP Dock found the `claude` command, so it can connect it with a click. */
+    cli: boolean
+    /** Folders (shown with ~) whose own wp-dock entry doesn't start WP Dock; it wins over the user one there. */
+    brokenFolders: string[]
+  }
   /** Terminal command that adds WP Dock to Claude Code. */
   claudeCodeCommand: string
+  /** The mcpServers JSON for other MCP apps. */
+  otherAppsJson: string
+  /** Why connecting now would break later (WP Dock running from its disk image or a temporary copy). */
+  locationProblem: string | null
   logFile: string
 }
 
@@ -539,4 +551,6 @@ export interface WpDockApi {
   setMenuBar(opts: { show: boolean; keepRunning: boolean }): Promise<void>
   /** Adds WP Dock to Claude Desktop's MCP servers; resolves with the config file's path. */
   addToClaudeDesktop(): Promise<string>
+  /** Adds WP Dock to Claude Code for every folder (and removes wp-dock entries that point elsewhere). */
+  connectClaudeCode(): Promise<void>
 }

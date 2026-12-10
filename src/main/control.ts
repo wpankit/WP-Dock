@@ -1,13 +1,17 @@
 import { app } from 'electron'
+import { execFile } from 'node:child_process'
 import {
+  accessSync,
   appendFileSync,
   chmodSync,
+  constants as fsConstants,
   copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import net from 'node:net'
@@ -25,6 +29,7 @@ import type { SiteManager } from './sites'
 import { wordpressVersions } from './wp-versions'
 import { blueprintEnv, createSite, findBlueprint } from './blueprints'
 import { wpArgs } from './util/wp-args'
+import { run } from './util/proc'
 import { aiAppName } from '../shared/ai-client'
 import { SCAFFOLD_KINDS, listAbilities, runAbility, scaffold, type ScaffoldKind } from './site-tools'
 
@@ -663,6 +668,8 @@ export class ControlServer {
 
 const SERVER_NAME = 'wp-dock'
 
+type Launch = { command?: string; args?: string[]; env?: Record<string, string> }
+
 /** How an MCP client starts WP Dock's MCP server: the app binary running as Node, plus the script. */
 export function mcpLaunch(): { command: string; args: string[]; env: Record<string, string> } {
   const script = app.isPackaged
@@ -674,6 +681,20 @@ export function mcpLaunch(): { command: string; args: string[]; env: Record<stri
   return { command: process.execPath, args: [script], env }
 }
 
+/** Whether a client's entry starts this copy of WP Dock's MCP server. */
+function launchesThisApp(entry: Launch | undefined): boolean {
+  if (!entry) return false
+  const want = mcpLaunch()
+  return (
+    entry.command === want.command &&
+    JSON.stringify(entry.args ?? []) === JSON.stringify(want.args) &&
+    JSON.stringify(entry.env ?? {}) === JSON.stringify(want.env)
+  )
+}
+
+const tilde = (p: string) =>
+  p === os.homedir() || p.startsWith(os.homedir() + '/') ? '~' + p.slice(os.homedir().length) : p
+
 export function claudeCodeCommand(): string {
   const { command, args, env } = mcpLaunch()
   const envFlags = Object.entries(env).map(([k, v]) => `--env ${shellQuote(`${k}=${v}`)}`)
@@ -682,14 +703,33 @@ export function claudeCodeCommand(): string {
   )
 }
 
+/** The JSON most other MCP apps (Cursor, VS Code, Windsurf…) take in their MCP settings. */
+function otherAppsJson(): string {
+  return JSON.stringify({ mcpServers: { [SERVER_NAME]: mcpLaunch() } }, null, 2)
+}
+
+/**
+ * A copy of WP Dock that macOS runs from a temporary place (straight from the disk image, or "translocated"
+ * because it was opened from Downloads) has a path that goes away, and so would any connection made to it.
+ */
+function locationProblem(): string | null {
+  if (!app.isPackaged) return null
+  const exe = process.execPath
+  if (exe.startsWith('/Volumes/'))
+    return 'WP Dock is running from its disk image. Drag it to Applications and open it from there before connecting, or the connection stops working when the disk image is ejected.'
+  if (exe.includes('/AppTranslocation/'))
+    return 'macOS is running WP Dock from a temporary copy. Move WP Dock to Applications and open it from there before connecting, or the connection stops working.'
+  return null
+}
+
+// -- Claude Desktop
+
 function claudeDesktopConfigFile(): string {
   const override = !app.isPackaged && process.env.WPDOCK_CLAUDE_DESKTOP_CONFIG
   return override || path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
 }
 
-type DesktopConfig = {
-  mcpServers?: Record<string, { command?: string; args?: string[]; env?: Record<string, string> }>
-}
+type DesktopConfig = { mcpServers?: Record<string, Launch> }
 
 function readDesktopConfig(file: string): DesktopConfig {
   if (!existsSync(file)) return {}
@@ -710,12 +750,7 @@ export function claudeDesktopStatus(): McpInfo['claudeDesktop'] {
   try {
     const entry = readDesktopConfig(file).mcpServers?.[SERVER_NAME]
     if (!entry) return 'not-added'
-    const want = mcpLaunch()
-    const same =
-      entry.command === want.command &&
-      JSON.stringify(entry.args ?? []) === JSON.stringify(want.args) &&
-      JSON.stringify(entry.env ?? {}) === JSON.stringify(want.env)
-    return same ? 'added' : 'outdated'
+    return launchesThisApp(entry) ? 'added' : 'outdated'
   } catch {
     return 'unreadable'
   }
@@ -734,12 +769,130 @@ export function addToClaudeDesktop(): string {
   return file
 }
 
-export function mcpInfo(control: ControlServer, enabled: boolean): McpInfo {
+// -- Claude Code (in Terminal, and in the Claude app's Code tab)
+//
+// Claude Code keeps its MCP servers in ~/.claude.json: user-scope ones (every folder) under mcpServers, and
+// local-scope ones (one folder only) under projects[<folder>].mcpServers. WP Dock only reads that file; changes
+// go through Claude Code's own `claude mcp` commands.
+
+/** A development copy can point everything at a scratch Claude Code config folder instead of the real one. */
+const devClaudeConfigDir = () => (!app.isPackaged && process.env.WPDOCK_CLAUDE_CONFIG_DIR) || ''
+
+function claudeCodeConfigFile(): string {
+  const dir = devClaudeConfigDir()
+  return dir ? path.join(dir, '.claude.json') : path.join(os.homedir(), '.claude.json')
+}
+
+type ClaudeCodeConfig = {
+  mcpServers?: Record<string, Launch>
+  projects?: Record<string, { mcpServers?: Record<string, Launch> } | null>
+}
+
+let loginPath: Promise<string> | null = null
+
+/**
+ * The PATH a Terminal window gets. Apps opened from the Dock get a bare one, which misses where Claude Code is
+ * usually installed (and the node an npm-installed claude needs).
+ */
+function terminalPath(): Promise<string> {
+  loginPath ??= new Promise((resolve) => {
+    const shell = process.env.SHELL || '/bin/zsh'
+    const marker = '__WPDOCK_PATH__'
+    execFile(
+      shell,
+      ['-ilc', `printf '\\n${marker}%s${marker}\\n' "$PATH"`],
+      { timeout: 8000, env: { ...process.env, TERM: 'dumb' } },
+      (_err, stdout) => {
+        const m = new RegExp(`${marker}(.*)${marker}`).exec(String(stdout ?? ''))
+        resolve(m?.[1] || process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin')
+      },
+    )
+  })
+  return loginPath
+}
+
+async function findClaude(): Promise<{ bin: string; PATH: string } | null> {
+  const PATH = await terminalPath()
+  const home = os.homedir()
+  const dirs = [path.join(home, '.local', 'bin'), path.join(home, '.claude', 'local'), ...PATH.split(':')]
+  dirs.push('/opt/homebrew/bin', '/usr/local/bin')
+  for (const dir of dirs) {
+    const bin = path.join(dir, 'claude')
+    try {
+      accessSync(bin, fsConstants.X_OK)
+      if (statSync(bin).isFile()) return { bin, PATH }
+    } catch {
+      /* not here */
+    }
+  }
+  return null
+}
+
+interface ClaudeCodeState {
+  state: McpInfo['claudeCode']['state']
+  cli: { bin: string; PATH: string } | null
+  /** Folders with their own (local-scope) wp-dock entry that doesn't start WP Dock; it wins over ours there. */
+  brokenFolders: string[]
+}
+
+async function claudeCodeState(): Promise<ClaudeCodeState> {
+  const cli = await findClaude()
+  const file = claudeCodeConfigFile()
+  if (!existsSync(file)) return { state: cli ? 'not-added' : 'not-installed', cli, brokenFolders: [] }
+  let config: ClaudeCodeConfig
+  try {
+    config = JSON.parse(readFileSync(file, 'utf8')) as ClaudeCodeConfig
+    if (!config || typeof config !== 'object') throw new Error('not an object')
+  } catch {
+    return { state: 'unreadable', cli, brokenFolders: [] }
+  }
+  const entry = config.mcpServers?.[SERVER_NAME]
+  const brokenFolders = Object.entries(config.projects ?? {})
+    .filter(
+      ([dir, p]) => p?.mcpServers?.[SERVER_NAME] && !launchesThisApp(p.mcpServers[SERVER_NAME]) && existsSync(dir),
+    )
+    .map(([dir]) => dir)
+  return { state: !entry ? 'not-added' : launchesThisApp(entry) ? 'added' : 'outdated', cli, brokenFolders }
+}
+
+/**
+ * Connect Claude Code in every folder: remove wp-dock entries that don't start WP Dock (the user-scope one, and
+ * any for single folders, which would win there), then add ours with `claude mcp add-json --scope user`.
+ */
+export async function connectClaudeCode(): Promise<void> {
+  const before = await claudeCodeState()
+  if (before.state === 'unreadable')
+    throw new Error(`${tilde(claudeCodeConfigFile())} isn't valid JSON, so WP Dock won't touch it.`)
+  if (!before.cli)
+    throw new Error(
+      "WP Dock couldn't find the claude command. Install Claude Code, or paste the command shown into Terminal.",
+    )
+  const { bin, PATH } = before.cli
+  const env: NodeJS.ProcessEnv = { ...process.env, PATH }
+  if (devClaudeConfigDir()) env.CLAUDE_CONFIG_DIR = devClaudeConfigDir()
+  const claude = async (args: string[], cwd = os.homedir()) => {
+    const res = await run(bin, args, { cwd, env, timeout: 30_000 })
+    if (res.code !== 0)
+      throw new Error(`claude ${args.slice(0, 2).join(' ')} failed: ${(res.stderr || res.stdout).trim()}`)
+  }
+  for (const dir of before.brokenFolders) await claude(['mcp', 'remove', SERVER_NAME, '--scope', 'local'], dir)
+  if (before.state !== 'not-added') await claude(['mcp', 'remove', SERVER_NAME, '--scope', 'user'])
+  await claude(['mcp', 'add-json', SERVER_NAME, JSON.stringify({ type: 'stdio', ...mcpLaunch() }), '--scope', 'user'])
+  const after = await claudeCodeState()
+  if (after.state !== 'added' || after.brokenFolders.length)
+    throw new Error("Claude Code didn't keep the connection. Paste the command shown into Terminal instead.")
+}
+
+export async function mcpInfo(control: ControlServer, enabled: boolean): Promise<McpInfo> {
+  const code = await claudeCodeState()
   return {
     enabled,
     running: control.running,
     claudeDesktop: claudeDesktopStatus(),
+    claudeCode: { state: code.state, cli: !!code.cli, brokenFolders: code.brokenFolders.map(tilde) },
     claudeCodeCommand: claudeCodeCommand(),
+    otherAppsJson: otherAppsJson(),
+    locationProblem: locationProblem(),
     logFile: dataPath('logs', 'mcp.log'),
   }
 }

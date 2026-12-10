@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ALTERNATE_WEB_PORTS, STANDARD_WEB_PORTS, webPortsMode, webPortsProblem } from '../../../shared/ports'
 import type { AppState, McpInfo, WebPortsMode } from '../../../shared/types'
-import { Copyable, Modal, Toggle, errMsg } from './common'
+import { CopyButton, Modal, Toggle, errMsg } from './common'
 
 const OPTIONS: Array<{ mode: WebPortsMode; title: string; detail: string }> = [
   {
@@ -134,9 +134,35 @@ export function SettingsDialog({ state, onClose }: { state: AppState; onClose():
 const DESKTOP_STATUS: Record<McpInfo['claudeDesktop'], string> = {
   'not-installed': 'Claude Desktop isn’t installed on this Mac.',
   'not-added': 'Not connected yet.',
-  added: 'Connected. Restart Claude Desktop if it was open.',
-  outdated: 'Connected to an older copy of WP Dock; update it.',
+  added: 'Connected. If Claude was open, quit it (⌘Q) and open it again.',
+  outdated: 'Set up, but pointing at another copy of WP Dock. Update it.',
   unreadable: 'Its settings file isn’t valid JSON, so WP Dock won’t touch it.',
+}
+
+const CODE_STATUS: Record<McpInfo['claudeCode']['state'], string> = {
+  'not-installed': 'Claude Code isn’t installed on this Mac (see claude.com/claude-code).',
+  'not-added': 'Not connected yet.',
+  added: 'Connected in every folder. Start a new Claude Code session to use it.',
+  outdated: 'Set up, but pointing at another copy of WP Dock or somewhere else. Update it.',
+  unreadable: 'Its settings file, ~/.claude.json, isn’t valid JSON, so WP Dock won’t touch it.',
+}
+
+/** A text button that copies a value, for things too long to show (a JSON block). */
+function CopyTextButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      type="button"
+      className="btn small"
+      onClick={() => {
+        void navigator.clipboard.writeText(value)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1500)
+      }}
+    >
+      {copied ? 'Copied' : label}
+    </button>
+  )
 }
 
 /** Settings → Menu bar: WP Dock's icon in the macOS menu bar, and whether closing the window quits. */
@@ -191,15 +217,23 @@ function AiTools() {
     setError(null)
     try {
       await fn()
-      setInfo(await api.mcpInfo())
     } catch (err) {
       setError(errMsg(err))
     } finally {
+      setInfo(await api.mcpInfo())
       setBusy(false)
     }
   }
   if (!info) return null
   const desktop = info.claudeDesktop
+  const code = info.claudeCode
+  const codeNeedsFix = code.brokenFolders.length > 0
+  const codeButton =
+    code.cli &&
+    code.state !== 'unreadable' &&
+    code.state !== 'not-installed' &&
+    (code.state !== 'added' || codeNeedsFix)
+  const codeLabel = code.state === 'not-added' ? 'Connect' : code.state === 'added' ? 'Fix' : 'Update'
   return (
     <section className="ai-tools">
       <div className="ai-head">
@@ -219,10 +253,11 @@ function AiTools() {
       </div>
       {info.enabled && (
         <>
+          {info.locationProblem && <div className="banner">{info.locationProblem}</div>}
           <div className="ai-row">
             <div>
               <strong>Claude Desktop</strong>
-              <small>{DESKTOP_STATUS[desktop]}</small>
+              <small>For chats in the Claude app. {DESKTOP_STATUS[desktop]}</small>
             </div>
             {(desktop === 'not-added' || desktop === 'outdated') && (
               <button
@@ -235,16 +270,67 @@ function AiTools() {
               </button>
             )}
           </div>
-          <div className="ai-row column">
-            <div>
-              <strong>Claude Code</strong>
-              <small>Run this once in Terminal:</small>
+          <div className="ai-block">
+            <div className="ai-row">
+              <div>
+                <strong>Claude Code</strong>
+                <small>For Claude Code in Terminal and the Code tab in the Claude app. {CODE_STATUS[code.state]}</small>
+              </div>
+              {codeButton && (
+                <button
+                  type="button"
+                  className="btn small"
+                  disabled={busy}
+                  onClick={() => void act(() => api.connectClaudeCode())}
+                >
+                  {codeLabel}
+                </button>
+              )}
             </div>
-            <Copyable value={info.claudeCodeCommand} />
+            {!code.cli && code.state !== 'not-installed' && code.state !== 'added' && (
+              <small>
+                WP Dock can’t find the claude command, so it can’t connect it for you. Install Claude Code for Terminal
+                (claude.com/claude-code) and open Settings again, or paste the command below into Terminal.
+              </small>
+            )}
+            {codeNeedsFix && (
+              <div className="banner">
+                Claude Code also has a “wp-dock” entry just for {code.brokenFolders.join(', ')} that doesn’t start WP
+                Dock, and in {code.brokenFolders.length === 1 ? 'that folder' : 'those folders'} it wins over the one
+                for every folder.{' '}
+                {codeButton
+                  ? `${codeLabel} removes it.`
+                  : 'To remove it, go to that folder in Terminal and run: claude mcp remove wp-dock --scope local'}
+              </div>
+            )}
+            {code.state !== 'not-installed' && code.state !== 'added' && (
+              <>
+                <small>
+                  {code.cli ? 'Or paste this into Terminal as one line:' : 'Paste this into Terminal as one line:'}
+                </small>
+                <div className="command-box">
+                  <code>{info.claudeCodeCommand}</code>
+                  <CopyButton value={info.claudeCodeCommand} label="the Claude Code command" />
+                </div>
+              </>
+            )}
           </div>
-          <button type="button" className="link" onClick={() => void api.revealPath(info.logFile)}>
-            Show the activity log
-          </button>
+          <div className="ai-row">
+            <div>
+              <strong>Other MCP apps</strong>
+              <small>For Cursor, VS Code, Windsurf and others: paste this into the app’s MCP settings.</small>
+            </div>
+            <CopyTextButton value={info.otherAppsJson} label="Copy JSON" />
+          </div>
+          <div className="ai-row">
+            <div>
+              <strong>Check that it works</strong>
+              <small>Ask Claude: “List my WP Dock sites.” Every request it sends shows in the activity log.</small>
+            </div>
+            <button type="button" className="btn small" onClick={() => void api.revealPath(info.logFile)}>
+              Show the activity log
+            </button>
+          </div>
         </>
       )}
       {info.enabled && !info.running && (

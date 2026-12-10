@@ -16,6 +16,13 @@ All notable changes to WP Dock are listed here. The format is based on
   button.
 - **AI changes** rows only show for conversations that changed something; one that only read the site
   gets no row.
+- **Connecting Claude Code is one click.** Settings → AI tools now has a **Connect** button for Claude
+  Code (in Terminal and the Claude app's Code tab), like Claude Desktop's. It runs Claude Code's own
+  `claude mcp add-json … --scope user` and removes `wp-dock` entries that don't start WP Dock, such as
+  one made by retyping the command. Settings also shows whether Claude Code is connected, shows the
+  whole command instead of a cut-off line, has **Copy JSON** for other MCP apps, and warns when WP Dock
+  runs from its disk image or a temporary copy. The README has step-by-step instructions for each app
+  and a list of fixes when it doesn't connect.
 - The six quick-action buttons (Open site, WP Admin, Files, Editor, Site shell, Database) have icons, and
   dropdowns have a centred arrow that matches the theme.
 

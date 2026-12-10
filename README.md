@@ -23,7 +23,7 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-![WP Dock showing a running site with its environment, admin login and PHP limits](docs/screenshots/overview.png)
+![WP Dock showing a running site's Overview: quick actions, admin login, share link and live site pull](docs/screenshots/overview.png)
 
 WP Dock is a free, open-source desktop app that runs WordPress sites on your Mac. Every site gets
 its own real server processes, the same kind your sites run on in production, so what works
@@ -180,20 +180,22 @@ hear about new versions, click **Watch → Custom → Releases** on the
 - **New site**: give it a name and pick the web server, PHP, MySQL and WordPress versions, or a
   [blueprint](#blueprints) that fills those in and sets up the rest. WP Dock downloads WordPress with
   WP-CLI, creates the database, runs `wp core install`, sets pretty permalinks and starts the site.
-- **Update WordPress**: when a newer release is out, the site's header says "update available" and
-  Overview → Site shows **Update to x.y…**. WP Dock asks first, backs the site up (on by default),
+- **Update WordPress**: when a newer release is out, the WordPress version in the site's header
+  turns into a button, **update to x.y…**. Click it and WP Dock asks first, backs the site up (on by default),
   then runs `wp core update` and `wp core update-db`. Plugins, themes and content aren't touched. If
   something breaks, restore the backup from the Backups tab.
 - **Start / Stop**: starts or stops the site's MySQL, PHP-FPM and web server, and adds or removes
   its route in the router. Sites don't start on their own when WP Dock opens.
 - **Open site / WP Admin**: WP Admin logs you in with one click (see [One-click login](#one-click-login)).
-- **Change address** (Overview → Site → Change…): gives the site a new `<name>.localhost` address
+- **Change address** (Settings → Address → Change…): gives the site a new `<name>.localhost` address
   and rewrites the URLs stored in its database. The folder and database keep their names.
 - **Files / Editor**: show the site in Finder, or open it in VS Code, Cursor, VSCodium, Zed or
   Sublime Text, whichever is installed.
 - **Site shell**: opens Terminal in the site's WordPress folder with that site's `php`, `wp`,
   `mysql` and `mysqldump` first on `PATH`, already connected to the site's database.
-- **Delete**: asks first, then moves the site folder, its MySQL data and its backups to the Trash.
+- **More actions**: the **⋯** button next to Start/Stop has Clone, Save as Blueprint, Export and
+  Delete.
+- **Delete** (⋯ → Delete Site…): asks first, then moves the site folder, its MySQL data and its backups to the Trash.
 - **Right-click** a site in the sidebar for Start/Stop, Open Site, WP Admin, Show in Finder, Move to
   Folder (including a new folder), Save as Blueprint and Delete.
 
@@ -251,7 +253,7 @@ may accept incoming connections. Either answer works, because only your Mac is s
 
 ### Environment
 
-The **Overview** tab has an Environment panel. Change any of these and press **Apply**:
+The site's **Settings** tab has an Environment panel. Change any of these and press **Apply**:
 
 - **Web server**: nginx, Apache or Caddy. WP Dock writes the config and restarts the site. For
   Apache it also adds WordPress's standard `.htaccess` if the site has none.
@@ -273,7 +275,7 @@ The **Overview** tab has an Environment panel. Change any of these and press **A
   are needed. Available for PHP 7.4 (Xdebug 3.1) and 8.1 to 8.5 (the static PHP 8.0 build can't
   load extensions).
 
-The **PHP limits** panel sets `upload_max_filesize`, `post_max_size`, `memory_limit` and
+The **PHP limits** panel below it sets `upload_max_filesize`, `post_max_size`, `memory_limit` and
 `max_execution_time` per site (defaults: 1024M uploads, 512M memory, 300 seconds).
 
 ### Migrate from Local
@@ -311,8 +313,8 @@ A blueprint is a recipe for new sites. Pick one under **Blueprint** in the New s
 - **Snapshots** keep a full copy of a site's files and database, including custom plugins, themes and
   content. New sites start as an exact copy, with their own address and database. They're stored in
   `~/Library/Application Support/WP Dock/blueprints/` and stay on your Mac.
-- **Save a site as a blueprint**: right-click it → Save as Blueprint, or Overview → Save as
-  blueprint…, then choose Settings or Snapshot. A settings blueprint records the site's active
+- **Save a site as a blueprint**: right-click it → Save as Blueprint, or **⋯ → Save as
+  Blueprint…** in the site's header, then choose Settings or Snapshot. A settings blueprint records the site's active
   plugins and theme, and leaves out any that aren't on WordPress.org (a snapshot keeps them).
 - **Starters**: Clean start, Plugin & theme development (WP_DEBUG and Query Monitor) and WooCommerce
   store come with the app. Duplicate one to change it.
@@ -405,7 +407,7 @@ now. It works on stopped sites too: WP Dock starts just the database for the job
   - New servers' host keys are remembered in WP Dock's own `known_hosts` file
     (`~/Library/Application Support/WP Dock/ssh/`); `~/.ssh/known_hosts` is read but never changed.
   - Pushing to a live site isn't supported.
-- **Export** (Overview → Export): a zip with `public/` (the WordPress files), `database.sql` and
+- **Export** (⋯ → Export…): a zip with `public/` (the WordPress files), `database.sql` and
   `wpdock-site.json`. It imports straight back into WP Dock, or onto any host by hand.
 - **Backups** tab: **Back up now** saves the files (an APFS clone) and a gzipped dump under
   `~/Library/Application Support/WP Dock/backups/<site>/`. **Restore…** asks first, then puts the
@@ -419,7 +421,7 @@ now. It works on stopped sites too: WP Dock starts just the database for the job
   once a day or once a week, but only if the site was running since the last automatic backup, so
   sites you haven't touched don't pile up copies. **Keep the last** sets how many automatic backups
   to keep (5 by default); older ones are deleted, and backups you made yourself are never deleted.
-- **Clone** (Overview → Clone): a copy of the site under a new name, with its own database server
+- **Clone** (⋯ → Clone…): a copy of the site under a new name, with its own database server
   and address.
 
 ### Share link
@@ -568,7 +570,9 @@ Dock notes every file in the WordPress folder (left out: `uploads`, caches and b
 and keeps an instant copy of them (an APFS clone, which takes no extra space until a file changes).
 Before its first tool call that can change the site, it also saves a database checkpoint.
 
-The site's **Overview** then shows an **AI changes** row for each of the last three conversations.
+The site's **Overview** then shows an **AI changes** row for each of the last three conversations
+that changed files or ran a tool that can change the site. A conversation that only read the site
+gets no row.
 **Review…** lists the files added, changed and deleted since it started, and offers:
 
 - **Undo all of it**: backs up the current state ("Before undoing … changes", in **Backups**), then puts
@@ -600,8 +604,8 @@ saved since. The oldest conversation's tracking, and its checkpoint, go when a f
 ## HTTPS
 
 Caddy serves HTTPS with its own local certificate authority, named "WP Dock Local CA". Until macOS
-trusts it, browsers show a certificate warning on `https://` sites. **Trust certificate…** (on any
-HTTPS site's Overview) adds that CA to your login keychain as trusted for SSL, after a confirmation
+trusts it, browsers show a certificate warning on `https://` sites. **Trust certificate…** (in an HTTPS
+site's **Settings** tab, under Environment) adds that CA to your login keychain as trusted for SSL, after a confirmation
 and your macOS password. Only your Mac is affected, and only WP Dock holds the CA's private key.
 
 To undo it, open Keychain Access → login → Certificates and delete "WP Dock Local CA - … ECC Root",
@@ -627,7 +631,7 @@ and check the MySQL and PHP-FPM logs. You don't need to free a site's own ports:
 taken one, WP Dock picks a new one when the site starts.
 
 **The browser shows a certificate warning on an `https://` site.**
-Press **Trust certificate…** on the site's Overview once (see [HTTPS](#https)), then reload.
+Press **Trust certificate…** in the site's **Settings** tab once (see [HTTPS](#https)), then reload.
 
 **A site redirects to an old address.**
 WP Dock rewrites stored `*.localhost` URLs each time a site starts. If you set `home` or `siteurl`
@@ -636,7 +640,7 @@ to something else yourself, or a plugin caches it, update it with WP-CLI in the 
 
 **An Apache site shows a 500 error.**
 PHP runs as PHP-FPM, not `mod_php`, so `php_value` and `php_flag` lines in `.htaccess` cause a 500
-error, as on most production hosts that use FPM. Remove them and use the PHP limits panel or a
+error, as on most production hosts that use FPM. Remove them and use the PHP limits panel (the site's Settings tab) or a
 `.user.ini` file in the site's `public/` folder instead.
 
 **Emails from WordPress don't arrive.**

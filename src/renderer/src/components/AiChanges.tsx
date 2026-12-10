@@ -13,10 +13,43 @@ function when(iso: string): string {
 }
 
 /** Overview rows for the AI sessions WP Dock is keeping track of on this site, newest first. */
+/**
+ * How many files each conversation without a database checkpoint changed (it may have edited files
+ * directly, with its own tools). Checked when the site is shown and when WP Dock comes to the front.
+ */
+function useFileCounts(siteId: string, sessions: AiSessionInfo[]): Record<string, number> {
+  const [counts, setCounts] = useState<Record<string, number>>({})
+  const [focus, setFocus] = useState(0)
+  useEffect(() => {
+    const onFocus = () => setFocus((n) => n + 1)
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
+  const unsaved = sessions.filter((s) => !s.checkpoint)
+  const key = unsaved.map((s) => `${s.id}@${s.lastActiveAt}`).join(',')
+  useEffect(() => {
+    let live = true
+    for (const s of unsaved) {
+      window.wpdock.aiChanges(siteId, s.id).then(
+        (c) => live && setCounts((m) => ({ ...m, [s.id]: c.total })),
+        // If the files can't be compared, show the row anyway.
+        () => live && setCounts((m) => ({ ...m, [s.id]: -1 })),
+      )
+    }
+    return () => {
+      live = false
+    }
+  }, [siteId, key, focus])
+  return counts
+}
+
 export function AiChangesRows({ site, state, run, busy }: { site: Site; state: AppState; run: Run; busy: boolean }) {
-  const sessions = state.aiSessions?.[site.id] ?? []
+  const all = state.aiSessions?.[site.id] ?? []
   const [open, setOpen] = useState<AiSessionInfo | null>(null)
-  if (!sessions.length) return null
+  const files = useFileCounts(site.id, all)
+  // A conversation that only looked at the site has nothing to review, so it gets no row.
+  const sessions = all.filter((s) => s.checkpoint || (files[s.id] ?? 0) !== 0)
+  if (!sessions.length && !open) return null
   return (
     <>
       {open && <AiChangesDialog site={site} session={open} run={run} onClose={() => setOpen(null)} />}
@@ -29,7 +62,9 @@ export function AiChangesRows({ site, state, run, busy }: { site: Site; state: A
               {when(s.lastActiveAt) !== when(s.startedAt) && `, last used ${when(s.lastActiveAt)}`}.{' '}
               {s.checkpoint
                 ? 'The database was saved before its first change.'
-                : 'It hasn’t changed anything through WP Dock yet.'}
+                : files[s.id] > 0
+                  ? `${files[s.id]} file${files[s.id] === 1 ? ' has' : 's have'} changed since it started. It didn’t change the database through WP Dock.`
+                  : 'Its changes couldn’t be checked.'}
             </span>
           </div>
           <button className="btn" disabled={busy} onClick={() => setOpen(s)}>

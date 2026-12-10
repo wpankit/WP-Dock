@@ -6,6 +6,19 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- **A tidier site page**. The Overview now fits on one screen: the Environment and PHP limits panels and
+  the site's address moved to a new **Settings** tab, and Clone, Save as Blueprint, Export and Delete
+  moved into a **⋯** menu next to Start/Stop. The Site card no longer repeats the address and WordPress
+  version shown in the header, and long site paths are shortened (hover for the full path). The site's
+  address has a copy button, and when a WordPress update is out the version in the header is the update
+  button.
+- **AI changes** rows only show for conversations that changed something; one that only read the site
+  gets no row.
+- The six quick-action buttons (Open site, WP Admin, Files, Editor, Site shell, Database) have icons, and
+  dropdowns have a centred arrow that matches the theme.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

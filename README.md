@@ -873,6 +873,9 @@ how the bundled binaries are fetched, verified and signed, see
 - Push a local site to a live host over SSH: files and database, with the URLs rewritten (pulling a
   live site already works)
 - Multisite (subdomain and subdirectory), including migrating multisite sites from Local
+- Leave personal data on the server when pulling a live site: WooCommerce orders and customers,
+  comments and user details stay behind, and one admin you pick is kept so you can log in
+  ([#22](https://github.com/wpankit/WP-Dock/issues/22))
 
 **Blueprints**
 

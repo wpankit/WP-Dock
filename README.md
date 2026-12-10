@@ -112,6 +112,10 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 - A built-in **[MCP](https://modelcontextprotocol.io) connector**, so Claude Desktop and Claude Code
   can list, start and inspect your sites, run WP-CLI and read logs, with safety limits and an
   activity log
+- **Undo what an AI changed**: WP Dock notes each AI conversation's file changes and saves the
+  database before its first change, so one click puts the site back
+- Claude can use each site's own **WordPress abilities** (the Abilities API) and **scaffold** new
+  plugins, blocks, themes and test setups
 
 ## Download and install
 
@@ -486,9 +490,60 @@ a tool, it opens in the background and the call carries on.
 | `list_plugins`            | A site's plugins and themes, with their status, version and available updates                                                |
 | `update_plugins`          | Update plugins and themes (named ones, or every one with an update), backing up first                                        |
 | `update_wordpress`        | Update WordPress core and its database to the latest (or a newer) release, backing up first                                  |
+| `list_abilities`          | The abilities WordPress and the site's plugins register (Abilities API, WordPress 6.9+), with their input and output schemas |
+| `run_ability`             | Run one of those abilities as the site's administrator, with input checked against its schema                                |
+| `scaffold`                | Start a plugin, a block (no build step), a block theme, a child theme, or PHPUnit tests for a plugin or theme                |
+| `list_ai_changes`         | What this conversation, and up to two before it, changed on a site: files added, changed or deleted, and the database        |
+| `undo_ai_changes`         | Put a site back the way it was when a conversation started, backing up the current state first                               |
 
 Claude can also read and edit a site's files directly with its own tools, using the WordPress folder
 `list_sites` gives it. Sites are named by their name, address or id.
+
+### WordPress abilities
+
+WordPress 6.9 added the [Abilities API](https://developer.wordpress.org/apis/abilities-api/): WordPress
+and plugins register what they can do (for example `core/get-site-info`, or a plugin's "create an
+order"), each with a description and a JSON schema for its input and output. `list_abilities` shows a
+site's abilities and `run_ability` runs one, so Claude can use what a site's plugins offer, not just
+WP Dock's own tools. It runs through WP-CLI as the site's administrator, and WordPress checks the
+input, the permission and the output as it would for any caller. There's no plugin to install (the
+MCP Adapter plugin isn't needed). Sites on WordPress before 6.9 get a message to update.
+
+### Scaffolding
+
+`scaffold` creates starter code in a site and returns its folder and files, for Claude to carry on
+editing:
+
+| Kind           | What you get                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `plugin`       | A plugin with a readme (`wp scaffold plugin`)                                                                       |
+| `block`        | A plugin with one dynamic block: `block.json`, `render.php`, `style.css` and plain-JavaScript editor code, no build |
+| `block_theme`  | A block theme: `theme.json`, templates for the blog, single posts and pages and 404, and header and footer parts    |
+| `child_theme`  | A child theme of the theme you name, or of the active one                                                           |
+| `plugin_tests` | PHPUnit tests and a GitHub Actions workflow for an existing plugin (`wp scaffold plugin-tests`)                     |
+| `theme_tests`  | The same for an existing theme                                                                                      |
+
+It never overwrites a folder that's already there, and can activate the new plugin or theme.
+
+### Undo what an AI changed
+
+Each AI conversation (each MCP connection) is tracked per site. The first time it names a site, WP
+Dock notes every file in the WordPress folder (left out: `uploads`, caches and backup-plugin folders)
+and keeps an instant copy of them (an APFS clone, which takes no extra space until a file changes).
+Before its first tool call that can change the site, it also saves a database checkpoint.
+
+The site's **Overview** then shows an **AI changes** row for each of the last three conversations.
+**Review…** lists the files added, changed and deleted since it started, and offers:
+
+- **Undo all of it**: backs up the current state ("Before undoing … changes", in **Backups**), then puts
+  the changed and deleted files back, removes the added ones, and rolls the database back to the
+  checkpoint. If the undo was a mistake, restore that backup.
+- **Keep changes**: stops tracking the conversation. Its database checkpoint stays in **Backups**.
+
+Claude can do the same with `list_ai_changes` and `undo_ai_changes` (only when you ask it to). Claude
+edits files with its own tools, so the list is everything changed in the folder since the
+conversation started, whoever changed it; and rolling the database back also undoes anything else
+saved since. The oldest conversation's tracking, and its checkpoint, go when a fourth starts.
 
 ### Safety
 
@@ -624,6 +679,7 @@ Electron main process (src/main)
 | App data (`sites.json`, `settings.json`, `folders.json`, `blueprints.json`) | `~/Library/Application Support/WP Dock/`                                              |
 | MySQL data                                                                  | `~/Library/Application Support/WP Dock/mysql/<site>/`                                 |
 | Backups                                                                     | `~/Library/Application Support/WP Dock/backups/<site>/`                               |
+| What AI conversations changed (file lists and clones)                       | `~/WP Dock Sites/<site>/ai-sessions/`                                                 |
 | Snapshot blueprints                                                         | `~/Library/Application Support/WP Dock/blueprints/<id>/`                              |
 | Downloaded PHP and MySQL versions                                           | `~/Library/Application Support/WP Dock/services/`                                     |
 | `cloudflared`, for share links                                              | `~/Library/Application Support/WP Dock/cloudflared/`                                  |

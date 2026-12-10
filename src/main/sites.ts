@@ -59,6 +59,7 @@ import {
   saveSites,
 } from './store'
 import { Task, TaskList } from './tasks'
+import { AiSessions } from './ai-sessions'
 import { ShareManager } from './share'
 import { findFreePort, isPortFree, reapOrphans, run, waitForPort, type ManagedProcess } from './util/proc'
 import { installMuPlugin } from './wp-assets'
@@ -139,6 +140,8 @@ export class SiteManager {
   readonly mailpit: MailpitService
   /** Share links (public links through Cloudflare), per site. */
   readonly shares: ShareManager
+  /** What AI sessions changed on each site, so it can be undone. */
+  readonly ai: AiSessions
   readonly runDir = dataPath('run')
 
   constructor() {
@@ -156,6 +159,8 @@ export class SiteManager {
     this.mailpit = new MailpitService(ports.mailpitSmtp, ports.mailpitUi, this.runDir, () => this.reservedPorts())
     this.shares = new ShareManager(this)
     this.shares.clearLeftovers(this.sites)
+    this.ai = new AiSessions(this)
+    this.ai.load(this.sites)
 
     const watch = (name: ServiceName, svc: { onExit(fn: (c: number | null) => void): void }) =>
       svc.onExit((code) => {
@@ -205,6 +210,7 @@ export class SiteManager {
       settings: this.settings,
       env: environment(),
       shares: this.shares.state,
+      aiSessions: this.ai.state,
       httpsTrusted: this.httpsTrusted,
       missingBinaries: this.missingBinaries(),
       packaged: app.isPackaged,
@@ -996,6 +1002,7 @@ export class SiteManager {
       }
       rmSync(dataPath('shells', id), { recursive: true, force: true })
       this.sites = this.sites.filter((s) => s.id !== id)
+      this.ai.dropSite(id)
       delete this.runtime[id]
       this.extensions.delete(id)
       delete this.updates[id]

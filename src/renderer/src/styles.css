@@ -944,6 +944,55 @@ dd code {
   color: var(--red);
 }
 
+.ai-row {
+  border-color: rgb(139 92 246 / 40%);
+}
+
+.ai-changes {
+  max-height: min(52vh, 460px);
+  overflow: auto;
+  margin: 0 0 12px;
+}
+
+.ai-files h3 {
+  margin: 10px 0 4px;
+  font-size: 13px;
+}
+
+.ai-files ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.ai-files li {
+  padding: 2px 0 2px 16px;
+  position: relative;
+  overflow-wrap: anywhere;
+}
+
+.ai-files li::before {
+  position: absolute;
+  left: 0;
+  font-weight: 700;
+}
+
+.ai-files li.added::before {
+  content: '+';
+  color: var(--teal);
+}
+
+.ai-files li.modified::before {
+  content: '~';
+  color: var(--muted);
+}
+
+.ai-files li.deleted::before {
+  content: '−';
+  color: var(--red);
+}
+
 .env-chips .chip-shared {
   background: rgb(20 184 166 / 16%);
   color: var(--teal);

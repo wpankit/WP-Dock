@@ -1,6 +1,7 @@
 import {
   copyFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -321,6 +322,18 @@ export async function runPlaygroundSteps(
     folder(path.dirname(file))
     return file
   }
+  /** A path from the blueprint to delete, copy or move, checked through symlinks (the path's own included). */
+  const existing = (p: unknown): string => {
+    const full = local(p)
+    for (const candidate of [full, path.dirname(full)]) {
+      if (!existsSync(candidate)) continue
+      const real = realpathSync(candidate)
+      if (real !== root && !real.startsWith(root + path.sep))
+        throw new Error(`${String(p)} is outside the WordPress folder`)
+      break
+    }
+    return full
+  }
 
   /** A local copy of a file resource. */
   const fetchRef = async (ref: unknown): Promise<string> => {
@@ -342,7 +355,7 @@ export async function runPlaygroundSteps(
         return file
       }
       case 'vfs':
-        return local(ref.path)
+        return existing(ref.path)
       default:
         throw new Error(`WP Dock can't use a ${String(ref.resource)} resource here`)
     }
@@ -454,16 +467,16 @@ export async function runPlaygroundSteps(
       case 'mkdir':
         return folder(local(s.path))
       case 'rm':
-        return rmSync(local(s.path), { force: true })
+        return rmSync(existing(s.path), { force: true })
       case 'rmdir':
-        return rmSync(local(s.path), { recursive: true, force: true })
+        return rmSync(existing(s.path), { recursive: true, force: true })
       case 'cp': {
-        const from = local(s.fromPath)
+        const from = existing(s.fromPath)
         const to = parentOf(local(s.toPath))
         return statSync(from).isDirectory() ? cpSync(from, to, { recursive: true }) : copyFileSync(from, to)
       }
       case 'mv':
-        return renameSync(local(s.fromPath), parentOf(local(s.toPath)))
+        return renameSync(existing(s.fromPath), parentOf(local(s.toPath)))
       case 'resetData':
         return wp([
           'eval',

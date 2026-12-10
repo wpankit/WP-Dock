@@ -30,11 +30,19 @@ import {
   isInstalled,
   type RuntimeKind,
 } from './catalog'
-import { importDump, importSiteFiles, rewriteSiteUrl, tablePrefix, updateDbHost, wpVersionOf } from './importer'
+import {
+  importDump,
+  importSiteFiles,
+  importWpress,
+  rewriteSiteUrl,
+  tablePrefix,
+  updateDbHost,
+  wpVersionOf,
+} from './importer'
 import { adminerIndexPhp } from './adminer'
 import { bin, dataPath, hasApache, hasNginx, mysqlPaths, sitePaths, vendorDir } from './paths'
 import { webPortsProblem } from '../shared/ports'
-import { CaddyService, portHolder } from './services/caddy'
+import { CaddyService, portHolder, type CaddySite } from './services/caddy'
 import { MailpitService } from './services/mailpit'
 import { MYSQL_PASSWORD, MYSQL_USER, MysqlServer } from './services/mysql'
 import { DEFAULT_PHP_LIMITS, PhpFpm, validateLimits, wpCli, writeFpmConf, writePhpIni } from './services/php'
@@ -51,8 +59,11 @@ import {
   saveSites,
 } from './store'
 import { Task, TaskList } from './tasks'
+import { AiSessions } from './ai-sessions'
+import { ShareManager } from './share'
 import { findFreePort, isPortFree, reapOrphans, run, waitForPort, type ManagedProcess } from './util/proc'
 import { installMuPlugin } from './wp-assets'
+import { isWpress } from './wpress'
 
 const RESERVED_SLUGS = new Set(['adminer', 'mail', 'www', 'wpdock'])
 
@@ -127,6 +138,10 @@ export class SiteManager {
 
   readonly caddy: CaddyService
   readonly mailpit: MailpitService
+  /** Share links (public links through Cloudflare), per site. */
+  readonly shares: ShareManager
+  /** What AI sessions changed on each site, so it can be undone. */
+  readonly ai: AiSessions
   readonly runDir = dataPath('run')
 
   constructor() {
@@ -142,6 +157,10 @@ export class SiteManager {
     const { ports } = this.settings
     this.caddy = new CaddyService({ http: ports.http, https: ports.https, admin: ports.caddyAdmin }, this.runDir)
     this.mailpit = new MailpitService(ports.mailpitSmtp, ports.mailpitUi, this.runDir, () => this.reservedPorts())
+    this.shares = new ShareManager(this)
+    this.shares.clearLeftovers(this.sites)
+    this.ai = new AiSessions(this)
+    this.ai.load(this.sites)
 
     const watch = (name: ServiceName, svc: { onExit(fn: (c: number | null) => void): void }) =>
       svc.onExit((code) => {
@@ -190,6 +209,8 @@ export class SiteManager {
       tasks: this.tasks.items,
       settings: this.settings,
       env: environment(),
+      shares: this.shares.state,
+      aiSessions: this.ai.state,
       httpsTrusted: this.httpsTrusted,
       missingBinaries: this.missingBinaries(),
       packaged: app.isPackaged,
@@ -458,6 +479,8 @@ export class SiteManager {
   }
 
   private async stopProcs(id: string): Promise<void> {
+    // A share link only lives as long as the site runs.
+    await this.shares.stop(id)
     const procs = this.procs.get(id)
     if (!procs) return
     this.procs.delete(id)
@@ -532,20 +555,22 @@ export class SiteManager {
     }
   }
 
+  /** How the router serves a site: through its own nginx/Apache, or PHP over FastCGI. */
+  caddySite(site: Site): CaddySite {
+    return site.webServer === 'caddy'
+      ? {
+          id: site.id,
+          domain: site.domain,
+          https: site.https,
+          root: sitePaths(site.path).public,
+          fpmPort: site.ports.fpm,
+        }
+      : { id: site.id, domain: site.domain, https: site.https, upstreamPort: site.ports.web }
+  }
+
   /** Re-register a running site's router routes (after toggling HTTPS). */
   private async refreshRoute(site: Site): Promise<void> {
-    const p = sitePaths(site.path)
-    if (site.webServer === 'caddy') {
-      await this.caddy.addSite({
-        id: site.id,
-        domain: site.domain,
-        https: site.https,
-        root: p.public,
-        fpmPort: site.ports.fpm,
-      })
-    } else {
-      await this.caddy.addSite({ id: site.id, domain: site.domain, https: site.https, upstreamPort: site.ports.web })
-    }
+    await this.caddy.addSite(this.caddySite(site))
   }
 
   /**
@@ -664,6 +689,7 @@ export class SiteManager {
     if (this.status(id) === 'running') this.touch(id)
     this.setStatus(id, 'stopping')
     try {
+      await this.shares.stop(id)
       if (this.caddy.running) await this.caddy.removeSite(id).catch(() => {})
       await this.stopProcs(id)
     } finally {
@@ -845,21 +871,19 @@ export class SiteManager {
     ] as const) {
       if (f && !existsSync(f)) throw new Error(`${label} not found: ${f}`)
     }
-    if (!input.zipPath) throw new Error('Choose a .zip of the site files')
+    if (!input.zipPath) throw new Error('Choose a .zip or .wpress backup of the site')
     const site = this.newSiteRecord(name, slug, input, 'imported')
     site.admin = { user: '', password: null, email: '' }
     return this.provision(site, `Importing ${name}`, async (task) => {
       task.log(`Starting MySQL ${site.mysql}…`)
       const db = await this.startDb(site, task)
       await db.createDatabase(site.db.name)
-      await importSiteFiles({
-        site,
-        zipPath: input.zipPath,
-        sqlPath: input.sqlPath,
-        newUrl: this.siteUrl(site),
-        mysql: db,
-        task,
-      })
+      const newUrl = this.siteUrl(site)
+      if (isWpress(input.zipPath)) {
+        await importWpress({ site, wpressPath: input.zipPath, newUrl, mysql: db, task })
+      } else {
+        await importSiteFiles({ site, zipPath: input.zipPath, sqlPath: input.sqlPath, newUrl, mysql: db, task })
+      }
     })
   }
 
@@ -978,6 +1002,7 @@ export class SiteManager {
       }
       rmSync(dataPath('shells', id), { recursive: true, force: true })
       this.sites = this.sites.filter((s) => s.id !== id)
+      this.ai.dropSite(id)
       delete this.runtime[id]
       this.extensions.delete(id)
       delete this.updates[id]

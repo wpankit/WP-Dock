@@ -29,7 +29,7 @@ export interface Site {
   ports: { fpm: number; db: number; web: number }
   multisite?: boolean
   createdAt: string
-  source?: 'created' | 'imported' | 'local' | 'clone' | 'blueprint'
+  source?: 'created' | 'imported' | 'local' | 'clone' | 'blueprint' | 'live'
   /** Local's site id, for sites migrated from Local. */
   localId?: string
   /** Id of the sidebar folder the site is filed in; none means it's listed on its own. */
@@ -38,6 +38,56 @@ export interface Site {
   autoBackup?: AutoBackup
   /** When the site last started, stopped or was seen running (ISO time); automatic backups skip unused sites. */
   lastActiveAt?: string
+  /** The live copy of the site, for pulling from it again. */
+  live?: LiveConnection
+}
+
+/** How to reach a live copy of a site over SSH. Sign-in is by key or ssh-agent, never a password. */
+export interface LiveConnection {
+  /** user@host, or a Host name from ~/.ssh/config. */
+  ssh: string
+  /** Leave out for 22 (or whatever ~/.ssh/config says). */
+  port?: number
+  /** A private key to use instead of ssh's defaults. */
+  identityFile?: string
+  /** The WordPress folder on the server. */
+  path: string
+}
+
+/** What WP Dock found on the live server. */
+export interface LiveInfo {
+  homeUrl: string
+  wpVersion: string
+  phpVersion: string
+  mysqlVersion: string
+  /** Size of the WordPress folder and of its uploads, if the server could tell. */
+  bytes: number | null
+  uploadsBytes: number | null
+  prefix: string
+  /** How the database and files will be copied. */
+  dbVia: 'wp-cli' | 'mysqldump'
+  filesVia: 'rsync' | 'tar'
+  /** The nearest PHP and MySQL versions WP Dock has. */
+  suggested: { php: string; mysql: string }
+}
+
+export interface PullNewSiteInput {
+  name: string
+  php: string
+  mysql: string
+  webServer: WebServer
+  live: LiveConnection
+  /** Copy wp-content/uploads too. */
+  uploads: boolean
+}
+
+export interface PullOptions {
+  database: boolean
+  files: boolean
+  /** With files: copy wp-content/uploads too. */
+  uploads: boolean
+  /** Save a backup of this site first, so the pull can be undone. */
+  backupFirst: boolean
 }
 
 export interface AutoBackup {
@@ -128,6 +178,39 @@ export interface Environment {
   xdebug: string[]
 }
 
+/** A site's share link: a temporary public https:// address through a Cloudflare quick tunnel. */
+export interface ShareState {
+  status: 'starting' | 'on' | 'error'
+  url?: string
+  /** When the link opened (ISO time). */
+  since?: string
+  error?: string
+}
+
+/** One AI conversation's work on a site, kept so it can be undone (see ai-sessions.ts). */
+export interface AiSessionInfo {
+  /** The MCP connection's id. */
+  id: string
+  /** The AI app, e.g. "claude-code" or "Claude Desktop". */
+  client: string
+  startedAt: string
+  lastActiveAt: string
+  /** The database checkpoint saved before its first change through WP Dock, if it made one. */
+  checkpoint?: string
+  /** Whether the original files were kept (APFS clones), so file changes can be put back. */
+  snapshot: boolean
+}
+
+/** Files in the WordPress folder (outside uploads and caches) changed since an AI session started. */
+export interface AiChanges {
+  added: string[]
+  modified: string[]
+  deleted: string[]
+  total: number
+  /** Each list shows at most 500. */
+  truncated?: boolean
+}
+
 export interface AppState {
   sites: Site[]
   /** In sidebar order. */
@@ -138,6 +221,10 @@ export interface AppState {
   /** Plugin and theme updates per site, from the last check. */
   updates: Record<string, UpdateCounts>
   services: Record<ServiceName, ServiceState>
+  /** Sites with a share link open (or opening, or that just failed). */
+  shares: Record<string, ShareState>
+  /** AI sessions kept per site, newest first. */
+  aiSessions: Record<string, AiSessionInfo[]>
   tasks: TaskState[]
   settings: Settings
   env: Environment
@@ -187,6 +274,16 @@ export interface BlueprintSettings {
   folder?: string
 }
 
+/** A WordPress Playground blueprint.json imported into a blueprint; its steps run after the settings. */
+export interface PlaygroundSteps {
+  /** The blueprint.json as it was imported, so it can be exported unchanged. */
+  json: Record<string, unknown>
+  /** What it does here, one line per step. */
+  summary: string[]
+  /** Steps WP Dock can't run (multisite, HTTP requests…); they're skipped. */
+  skipped: string[]
+}
+
 /**
  * A recipe for new sites. A "settings" blueprint describes the setup (and can be shared as a JSON
  * file); a "snapshot" also holds a saved copy of a site's files and database, and new sites start as
@@ -201,6 +298,8 @@ export interface Blueprint {
   builtIn?: boolean
   createdAt: string
   settings: BlueprintSettings
+  /** Imported from a WordPress Playground blueprint.json: its steps, run after the settings. */
+  playground?: PlaygroundSteps
   snapshot?: {
     /** Name of the site it was saved from. */
     from: string
@@ -223,9 +322,25 @@ export interface ImportSiteInput {
   php: string
   mysql: string
   webServer: WebServer
+  /** A .zip of the site files, or an All-in-One WP Migration backup (.wpress). */
   zipPath: string
-  /** Optional when the zip already contains a .sql dump (WP Dock and Local exports do). */
+  /** Optional when the zip already contains a .sql dump (WP Dock and Local exports do). Not used for .wpress. */
   sqlPath?: string
+}
+
+/** What an All-in-One WP Migration backup (.wpress) says about its site, read before importing it. */
+export interface WpressInfo {
+  homeUrl: string
+  wpVersion: string
+  phpVersion: string
+  mysqlVersion: string
+  /** Files in wp-content, and their total size in bytes. */
+  files: number
+  bytes: number
+  /** The nearest PHP and MySQL versions WP Dock has. */
+  suggested: { php: string; mysql: string }
+  /** Why it can't be imported, if it can't. */
+  problem: string | null
 }
 
 export interface LocalSite {
@@ -332,6 +447,18 @@ export interface WpDockApi {
   onSelectSite(cb: (id: string) => void): () => void
   createSite(input: CreateSiteInput): Promise<string>
   importSite(input: ImportSiteInput): Promise<string>
+  inspectWpress(file: string): Promise<WpressInfo>
+  inspectLive(live: LiveConnection): Promise<LiveInfo>
+  pullNewSite(input: PullNewSiteInput): Promise<string>
+  pullSite(id: string, live: LiveConnection, opts: PullOptions): Promise<void>
+  aiChanges(siteId: string, sessionId: string): Promise<AiChanges>
+  /** Put a site back the way it was when an AI session started; the current state is backed up first. */
+  undoAiSession(siteId: string, sessionId: string): Promise<void>
+  /** Keep an AI session's changes and stop tracking it. */
+  dismissAiSession(siteId: string, sessionId: string): Promise<void>
+  /** Open a public link to a running site through Cloudflare; resolves with the link. */
+  shareSite(id: string): Promise<string>
+  stopSharing(id: string): Promise<void>
   localSites(): Promise<LocalSite[]>
   migrateFromLocal(localId: string): Promise<string>
   /** Queue several Local sites; they're copied one at a time. */
@@ -369,7 +496,7 @@ export interface WpDockApi {
   openAdminer(id: string): Promise<void>
   openMailpit(): Promise<void>
   revealPath(p: string): Promise<void>
-  pickFile(kind: 'zip' | 'sql'): Promise<string | null>
+  pickFile(kind: 'zip' | 'sql' | 'key'): Promise<string | null>
   wpVersions(): Promise<string[]>
   /** The site's plugins and themes with available updates; `refresh` checks again instead of using the last check. */
   listExtensions(id: string, refresh?: boolean): Promise<SiteExtensions>
@@ -389,7 +516,10 @@ export interface WpDockApi {
   /** Asks first; resolves false if cancelled. */
   deleteBlueprint(id: string): Promise<boolean>
   /** Save a settings blueprint as a .json file; resolves with its path, or null if cancelled. */
-  exportBlueprint(id: string): Promise<string | null>
+  /** Save a blueprint as a file, in WP Dock's format or as Playground's blueprint.json. */
+  exportBlueprint(id: string, format?: 'wpdock' | 'playground'): Promise<string | null>
+  /** Open a blueprint in WordPress Playground, in the browser. */
+  tryInPlayground(id: string): Promise<void>
   /** Pick a blueprint .json file and add it; resolves null if cancelled. */
   importBlueprint(): Promise<Blueprint | null>
   dismissTask(id: string): Promise<void>

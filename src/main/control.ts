@@ -24,6 +24,9 @@ import type { ExtensionRef } from '../shared/types'
 import type { SiteManager } from './sites'
 import { wordpressVersions } from './wp-versions'
 import { blueprintEnv, createSite, findBlueprint } from './blueprints'
+import { wpArgs } from './util/wp-args'
+import { aiAppName } from '../shared/ai-client'
+import { SCAFFOLD_KINDS, listAbilities, runAbility, scaffold, type ScaffoldKind } from './site-tools'
 
 /**
  * The connection between WP Dock and AI tools (Claude Desktop, Claude Code, any MCP client).
@@ -88,46 +91,6 @@ export function checkReadOnlySql(input: string): string {
 
 // ---- WP-CLI arguments --------------------------------------------------------------------------------
 
-/** Split a command line the way a shell would for plain words and quotes (no variables, no globbing). */
-export function splitArgs(line: string): string[] {
-  const out: string[] = []
-  let cur = ''
-  let quote: string | null = null
-  let has = false
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i]
-    if (quote) {
-      if (c === quote) quote = null
-      else if (c === '\\' && quote === '"' && i + 1 < line.length) cur += line[++i]
-      else cur += c
-    } else if (c === '"' || c === "'") {
-      quote = c
-      has = true
-    } else if (c === '\\' && i + 1 < line.length) {
-      cur += line[++i]
-      has = true
-    } else if (/\s/.test(c)) {
-      if (has || cur) out.push(cur)
-      cur = ''
-      has = false
-    } else {
-      cur += c
-    }
-  }
-  if (quote) throw new Error('Unclosed quote in the WP-CLI command')
-  if (has || cur) out.push(cur)
-  return out
-}
-
-function wpArgs(raw: unknown): string[] {
-  let args = Array.isArray(raw) ? raw.map(String) : typeof raw === 'string' ? splitArgs(raw) : []
-  if (args[0] === 'wp') args = args.slice(1)
-  if (!args.length) throw new Error('Give the WP-CLI command without "wp", e.g. ["plugin", "list", "--format=json"]')
-  const bad = args.find((a) => /^--(path|ssh|http)(=|$)/.test(a))
-  if (bad) throw new Error(`${bad.split('=')[0]} can't be used here: commands always run on the site you name`)
-  return args
-}
-
 // ---- sites -----------------------------------------------------------------------------------------
 
 const LOGS: LogKind[] = ['php', 'debug', 'fpm', 'web', 'mysql']
@@ -180,7 +143,39 @@ async function waitForTask(m: SiteManager, siteId: string, since: number, waitMs
 }
 
 type Params = Record<string, unknown>
-type Handler = (p: Params) => Promise<unknown>
+/** Who's asking: the AI app, and its MCP connection (one per conversation). */
+interface Ctx {
+  client: string
+  session: string
+}
+type Handler = (p: Params, ctx: Ctx) => Promise<unknown>
+
+/**
+ * Tools that name a site, and whether they may change it. The first one in an AI session notes the
+ * site's files (so the session's changes can be listed and undone); the first that may change it
+ * also saves a database checkpoint. See ai-sessions.ts.
+ */
+const TOUCHES: Record<string, 'read' | 'change'> = {
+  get_site: 'read',
+  start_site: 'read',
+  stop_site: 'read',
+  read_log: 'read',
+  query_database: 'read',
+  change_environment: 'read',
+  set_wp_debug: 'read',
+  create_backup: 'read',
+  checkpoint_database: 'read',
+  list_backups: 'read',
+  list_plugins: 'read',
+  list_abilities: 'read',
+  list_ai_changes: 'read',
+  run_wp_cli: 'change',
+  restore_backup: 'change',
+  update_plugins: 'change',
+  update_wordpress: 'change',
+  run_ability: 'change',
+  scaffold: 'change',
+}
 
 function handlers(m: SiteManager): Record<string, Handler> {
   return {
@@ -458,6 +453,75 @@ function handlers(m: SiteManager): Record<string, Handler> {
           : 'No backup was made.',
       }
     },
+
+    async list_abilities(p) {
+      const s = resolveSite(m, p.site)
+      const all = (await listAbilities(m, s)) as Array<{ category?: string | null }>
+      const category = p.category ? String(p.category) : ''
+      const abilities = category ? all.filter((a) => a.category === category) : all
+      return { site: s.id, count: abilities.length, abilities }
+    },
+
+    async run_ability(p) {
+      const s = resolveSite(m, p.site)
+      const timeoutMs = clamp(p.timeout_seconds, 5, 900, 120) * 1000
+      const result = await runAbility(m, s, String(p.ability ?? ''), p.input, timeoutMs)
+      return { site: s.id, ability: String(p.ability), result }
+    },
+
+    async scaffold(p) {
+      const s = resolveSite(m, p.site)
+      const kind = String(p.kind ?? '') as ScaffoldKind
+      if (!SCAFFOLD_KINDS.includes(kind)) throw new Error(`kind must be one of ${SCAFFOLD_KINDS.join(', ')}`)
+      return scaffold(m, s, {
+        kind,
+        slug: String(p.slug ?? ''),
+        name: p.name ? String(p.name) : undefined,
+        parent: p.parent ? String(p.parent) : undefined,
+        namespace: p.namespace ? String(p.namespace) : undefined,
+        activate: p.activate === true,
+      })
+    },
+
+    async list_ai_changes(p, ctx) {
+      const s = resolveSite(m, p.site)
+      const sessions = await Promise.all(
+        m.ai.list(s.id).map(async (x) => ({
+          session: x.id,
+          thisConversation: x.id === ctx.session,
+          app: aiAppName(x.client),
+          startedAt: x.startedAt,
+          lastActiveAt: x.lastActiveAt,
+          databaseCheckpoint: x.checkpoint ?? null,
+          filesCanBePutBack: x.snapshot,
+          filesChangedSinceStart: await m.ai.changes(s.id, x.id),
+        })),
+      )
+      return {
+        site: s.id,
+        note: 'Files are those added, changed or deleted in the WordPress folder since the session started (outside uploads and caches), by anyone. undo_ai_changes puts a session back.',
+        sessions,
+      }
+    },
+
+    async undo_ai_changes(p, ctx) {
+      const s = resolveSite(m, p.site)
+      const id = p.session ? String(p.session) : ctx.session
+      if (!id || !m.ai.list(s.id).some((x) => x.id === id)) {
+        throw new Error(
+          p.session
+            ? 'No AI session with that id is kept for this site; list_ai_changes shows them'
+            : "This conversation hasn't worked on this site through WP Dock, so there's nothing of its to undo; list_ai_changes shows other sessions",
+        )
+      }
+      const res = await m.ai.undo(s.id, id)
+      return {
+        site: s.id,
+        filesPutBack: res.files,
+        databaseRolledBack: res.database,
+        undo: `The state before this was backed up as ${res.backup}; restore_backup with it brings the changes back.`,
+      }
+    },
   }
 }
 
@@ -478,7 +542,7 @@ export class ControlServer {
   private server: net.Server | null = null
   private readonly handlers: Record<string, Handler>
 
-  constructor(m: SiteManager) {
+  constructor(private readonly m: SiteManager) {
     this.handlers = handlers(m)
   }
 
@@ -534,11 +598,13 @@ export class ControlServer {
     let method = '?'
     let params: Params = {}
     let client = 'unknown client'
+    let session = ''
     try {
-      const msg = JSON.parse(line) as { method?: unknown; params?: unknown; client?: unknown }
+      const msg = JSON.parse(line) as { method?: unknown; params?: unknown; client?: unknown; session?: unknown }
       method = String(msg.method)
       params = msg.params && typeof msg.params === 'object' ? (msg.params as Params) : {}
       if (typeof msg.client === 'string') client = msg.client.slice(0, 60)
+      if (typeof msg.session === 'string' && /^[a-z0-9-]{8,64}$/.test(msg.session)) session = msg.session
     } catch {
       return { ok: false, error: 'Bad request' }
     }
@@ -546,13 +612,32 @@ export class ControlServer {
     const started = Date.now()
     try {
       if (!handler) throw new Error(`Unknown method ${method}`)
-      const result = await handler(params)
+      await this.noteSession(method, params, client, session)
+      const result = await handler(params, { client, session })
       this.log(client, method, params, `ok ${Date.now() - started}ms`)
       return { ok: true, result }
     } catch (err) {
       const error = (err as Error).message || String(err)
       this.log(client, method, params, `error: ${error.split('\n')[0]}`)
       return { ok: false, error }
+    }
+  }
+
+  /** Keep track of what this AI session does to the site the tool names (see TOUCHES). */
+  private async noteSession(method: string, params: Params, client: string, session: string) {
+    const touch = Object.hasOwn(TOUCHES, method) ? TOUCHES[method] : undefined
+    if (!touch || !session || params.site === undefined) return
+    let site: Site
+    try {
+      site = resolveSite(this.m, params.site)
+    } catch {
+      return // the tool itself reports the bad site
+    }
+    try {
+      await this.m.ai.touch(site, session, client, touch === 'change')
+    } catch (err) {
+      // Never block the tool, but say why its changes can't be undone.
+      this.log(client, 'ai-session', { site: site.id }, `error: ${(err as Error).message.split('\n')[0]}`)
     }
   }
 

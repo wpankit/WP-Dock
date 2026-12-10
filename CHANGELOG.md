@@ -6,6 +6,40 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **Import All-in-One WP Migration backups** (`.wpress`). Choose one under **Import**: WP Dock shows
+  which site it came from, picks the nearest PHP and MySQL versions, and then unpacks the files, imports
+  the database, switches the theme and active plugins back on, and rewrites the URLs. There's no upload
+  size limit, and nothing is installed in the site. Password-protected and multisite backups aren't
+  supported yet.
+- **Pull from a live site over SSH**. **Import → Live site (SSH)** copies a live site into a new local
+  site, and **Overview → Live site → Pull…** pulls its database and/or files again into an existing
+  one, backing it up first. WP Dock signs in with your SSH keys or ssh-agent (never a password), copies
+  the database with the server's WP-CLI or mysqldump and the files with rsync or tar, leaves out the
+  server's wp-config.php, caches and backup archives, and rewrites the URLs. It only reads from the
+  server.
+- **Share link**. **Overview → Share link** gives a running site a temporary public `https://` address
+  through a Cloudflare quick tunnel (no account needed), to show the site to someone. Logging in and
+  wp-admin are turned off on the link, the site's address is rewritten only for requests that come
+  through it, and the link closes when you stop sharing, stop the site or quit WP Dock. Cloudflare's
+  `cloudflared` is downloaded once, the first time you share, and checked against GitHub's SHA-256.
+- **Undo what an AI changed**. WP Dock now tracks each AI conversation's work on a site: the files it
+  added, changed or deleted (with instant APFS copies of the originals) and a database checkpoint saved
+  before its first change. **Overview → AI changes → Review…** lists the files and puts everything back
+  in one step, after backing up the current state. Claude can do the same with the new
+  `list_ai_changes` and `undo_ai_changes` tools.
+- **WordPress abilities for Claude**. The new `list_abilities` and `run_ability` tools let Claude use
+  the abilities WordPress and a site's plugins register through the Abilities API (WordPress 6.9+).
+- **WordPress Playground blueprints**. **Blueprints → Import…** now reads Playground's `blueprint.json`
+  (version 1), the format Studio by WordPress.com uses too: new sites from it run its steps with
+  WP-CLI (plugins, themes, options, constants, WP-CLI commands, PHP code, content imports, SQL and file
+  steps, inside the site's folder), and the import lists what it will do, what it skips and whether it
+  runs code. **⋯ → Export as blueprint.json** saves a settings blueprint in Playground's format, and
+  **⋯ → Open in WordPress Playground** tries it in the browser.
+- **Scaffolding for Claude**. The new `scaffold` tool starts a plugin, a block with no build step, a
+  block theme, a child theme, or PHPUnit tests for a plugin or theme.
+
 ## [0.2.1] - 2026-12-09
 
 ### Fixed

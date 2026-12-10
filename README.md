@@ -85,9 +85,16 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 - **Migrate from Local** in one click, or tick several sites and migrate them in one go: files are
   copied with APFS clones (instant, no extra disk space) and nothing in Local is changed
 - **Blueprints** to set new sites up your way in one step: the environment, WordPress.org plugins and
-  theme, permalinks, timezone and WP_DEBUG, or a full snapshot of a site to start from
-- **Import** a `.zip` of a site with its SQL dump, from WP Dock, Local or any host
+  theme, permalinks, timezone and WP_DEBUG, or a full snapshot of a site to start from. WordPress
+  Playground `blueprint.json` files work too, both ways, so one blueprint works in Playground, Studio
+  and WP Dock
+- **Import** a `.zip` of a site with its SQL dump, from WP Dock, Local or any host, or an
+  **All-in-One WP Migration** backup (`.wpress`), with no upload size limit
+- **Pull from a live site over SSH**: copy a live site into a new local site, or pull its database
+  and files again into one you have, with a backup first
 - **Export** a site as a zip that imports back into WP Dock or onto any host
+- **Share link**: a temporary public `https://` link to a running site, through a Cloudflare quick
+  tunnel (no account needed), to show it to a client. Logging in is turned off on the link
 - **Backups** with one-click restore, **automatic daily or weekly backups**, quick **database
   checkpoints** to roll back to, and **clones** for trying risky changes
 
@@ -107,6 +114,10 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 - A built-in **[MCP](https://modelcontextprotocol.io) connector**, so Claude Desktop and Claude Code
   can list, start and inspect your sites, run WP-CLI and read logs, with safety limits and an
   activity log
+- **Undo what an AI changed**: WP Dock notes each AI conversation's file changes and saves the
+  database before its first change, so one click puts the site back
+- Claude can use each site's own **WordPress abilities** (the Abilities API) and **scaffold** new
+  plugins, blocks, themes and test setups
 
 ## Download and install
 
@@ -125,6 +136,7 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 
    On macOS 14 you can instead Control-click WP Dock in Applications, choose **Open**, then **Open**
    again.
+
 4. If you use Local, quit it before starting WP Dock, or choose **Alternate ports** in WP Dock's
    Settings so both can run at once (see [Addresses and ports](#addresses-and-ports)).
 
@@ -217,11 +229,11 @@ app.
 
 **Settings** (bottom of the sidebar) → **Web ports** has three choices:
 
-| Choice | Ports | Addresses look like |
-| --- | --- | --- |
-| **Standard** | 80 and 443 | `http://<name>.localhost` |
-| **Alternate** | 8880 and 8443 | `http://<name>.localhost:8880`, to run next to Local |
-| **Custom** | any two from 1024 to 65535 | `http://<name>.localhost:<port>` |
+| Choice        | Ports                      | Addresses look like                                  |
+| ------------- | -------------------------- | ---------------------------------------------------- |
+| **Standard**  | 80 and 443                 | `http://<name>.localhost`                            |
+| **Alternate** | 8880 and 8443              | `http://<name>.localhost:8880`, to run next to Local |
+| **Custom**    | any two from 1024 to 65535 | `http://<name>.localhost:<port>`                     |
 
 WP Dock refuses ports browsers won't open (such as 6000 or 10080), its own internal ports, and the
 range its sites use (19099 to 21099 by default). Before switching, it checks the new ports are free
@@ -295,7 +307,7 @@ A blueprint is a recipe for new sites. Pick one under **Blueprint** in the New s
   and a theme from WordPress.org (installed and activated), permalinks, timezone, "Discourage search
   engines", WP_DEBUG, HTTPS, Xdebug, PHP memory and upload limits, and a sidebar folder. **Clean
   start** removes the sample post, page and comment, Hello Dolly and Akismet. They're small and can
-  be shared: **⋯ → Export as File…** saves a `.wpdock-blueprint.json`, and **Import…** reads one.
+  be shared: **⋯ → Export for WP Dock…** saves a `.wpdock-blueprint.json`, and **Import…** reads one.
 - **Snapshots** keep a full copy of a site's files and database, including custom plugins, themes and
   content. New sites start as an exact copy, with their own address and database. They're stored in
   `~/Library/Application Support/WP Dock/blueprints/` and stay on your Mac.
@@ -308,6 +320,40 @@ A blueprint is a recipe for new sites. Pick one under **Blueprint** in the New s
 If a plugin or theme in a blueprint can't be installed (offline, or not on WordPress.org), the site
 is still created and its log says what was skipped. A blueprint that asks for a PHP or MySQL version
 this copy of WP Dock doesn't offer uses the nearest one, and the New site dialog says so.
+
+#### WordPress Playground blueprints
+
+[WordPress Playground](https://wordpress.org/playground/) and
+[Studio by WordPress.com](https://developer.wordpress.com/studio/) describe sites with a
+[`blueprint.json`](https://wordpress.github.io/wordpress-playground/blueprints/) file. WP Dock reads
+and writes them, so the same blueprint can set up a site in all three:
+
+- **Import…** in the Blueprints window takes a `blueprint.json` as well as WP Dock's own files. WP
+  Dock lists what it will do and which steps it can't, then adds it as a blueprint with a
+  **Playground** tag. New sites from it get the PHP and WordPress versions it asks for, then run its
+  steps with WP-CLI, in order.
+- **⋯ → Export as blueprint.json (Playground, Studio)…** saves a settings blueprint in Playground's
+  format: the PHP and WordPress versions, the plugins and theme, clean start, permalinks, timezone,
+  "Discourage search engines" and WP_DEBUG. Playground and Studio have no web server, MySQL version,
+  HTTPS, Xdebug, PHP limits or folders to set, so those are left out (WP Dock says which). A blueprint
+  imported from Playground is saved back exactly as it came.
+- **⋯ → Open in WordPress Playground** opens the blueprint in Playground in your browser, to try it
+  or share it. The blueprint goes in the part of the link after `#`, which browsers don't send to any
+  server.
+
+Steps WP Dock runs: `installPlugin` and `installTheme` (from WordPress.org or an `https://` zip),
+`activatePlugin`, `activateTheme`, `setSiteOptions`, `defineWpConfigConsts`, `wp-cli`, `runPHP`,
+`setSiteLanguage`, `importWxr`, `runSql`, `writeFile`, `writeFiles`, `mkdir`, `rm`, `rmdir`, `cp`,
+`mv`, `resetData` and `updateUserMeta`, plus the `plugins`, `siteOptions` and `constants`
+shorthands. Paths under `/wordpress/` mean the site's WordPress folder, and file steps can't reach
+outside it. `login`, `defineSiteUrl` and `runWpInstallationWizard` aren't needed (WP Dock installs
+WordPress and has one-click login). Multisite, starter content, `unzip`, `importWordPressFiles`,
+HTTP `request`s and `git:directory` resources are skipped, as are version 2 blueprints for now.
+
+Playground runs a blueprint inside your browser's sandbox; WP Dock runs it on your Mac, with your
+user's permissions. A blueprint that runs PHP code or WP-CLI commands, writes files or installs
+plugins from outside WordPress.org could do anything your user can, so WP Dock warns before
+importing one. Only import those from people you trust.
 
 ### Plugins and themes
 
@@ -334,6 +380,31 @@ now. It works on stopped sites too: WP Dock starts just the database for the job
   separate file. WP Dock finds the WordPress root, points `wp-config.php` at the local database
   (creating one if the zip has none, and downloading core if only `wp-content` was zipped), streams
   the dump into MySQL, and rewrites the old URL to the local one.
+- **All-in-One WP Migration backups** (`.wpress`): choose the file under **Import**. WP Dock reads it
+  first and shows which site it came from, then picks the nearest PHP and MySQL versions to the ones
+  the site ran. It unpacks `wp-content`, downloads the same WordPress version, imports the database
+  with the site's table prefix, switches the theme and active plugins back on, and rewrites the URLs.
+  There's no upload size limit, and nothing is installed in the site. Each file is checked against
+  the checksum in the backup when the backup has one (plugin version 7 and later). The object and
+  page cache drop-ins (`object-cache.php`, `advanced-cache.php`, `db.php`) are left out, since they
+  need the live server. Password-protected and multisite backups can't be imported yet.
+- **Live site over SSH**: **Import → Live site (SSH)** copies a live site into a new local site, and
+  **Overview → Live site → Pull…** pulls it again into an existing one. Enter the SSH address
+  (`user@host`, or a `Host` name from `~/.ssh/config`), the port and the WordPress folder on the
+  server, then **Check connection**: WP Dock signs in and shows the live site's address, versions and
+  size. It signs in the way `ssh` does in Terminal (your keys, ssh-agent and `~/.ssh/config`, or a key
+  you choose), never with a password, and it only reads from the server.
+  - The database is exported with the server's WP-CLI (`wp db export`), or with `mysqldump` and the
+    settings in `wp-config.php` if the server has no WP-CLI. The URLs are rewritten to the local one.
+  - Files are copied with `rsync` (only new and changed files, when pulling again), or `tar` if the
+    server has no rsync. Uploads can be left out. The server's `wp-config.php`, `.user.ini` and
+    `php.ini`, caches, cache drop-ins and backup plugins' archives are never copied, and files that
+    only exist locally are kept.
+  - Pulling into an existing site backs it up first (on by default), so **Backups → Restore…** undoes
+    it. Its `wp-config.php` stays as it is; only the table prefix follows the live site.
+  - New servers' host keys are remembered in WP Dock's own `known_hosts` file
+    (`~/Library/Application Support/WP Dock/ssh/`); `~/.ssh/known_hosts` is read but never changed.
+  - Pushing to a live site isn't supported.
 - **Export** (Overview → Export): a zip with `public/` (the WordPress files), `database.sql` and
   `wpdock-site.json`. It imports straight back into WP Dock, or onto any host by hand.
 - **Backups** tab: **Back up now** saves the files (an APFS clone) and a gzipped dump under
@@ -350,6 +421,32 @@ now. It works on stopped sites too: WP Dock starts just the database for the job
   to keep (5 by default); older ones are deleted, and backups you made yourself are never deleted.
 - **Clone** (Overview → Clone): a copy of the site under a new name, with its own database server
   and address.
+
+### Share link
+
+**Overview → Share link → Share** gives a running site a temporary public address such as
+`https://some-random-words.trycloudflare.com`, through one of Cloudflare's free
+[quick tunnels](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/).
+There's no account to make. Send the link to anyone who needs to see the site; while it's open,
+the site's header says **Shared publicly**.
+
+- **Logging in is turned off on the link.** `wp-login.php`, wp-admin (apart from `admin-ajax.php`
+  and `admin-post.php`, which front-end forms use), XML-RPC and one-click login all answer 403 there,
+  so a local site's simple admin password is never offered to the internet. Visitors see the site
+  as a logged-out visitor would. You keep using the site locally as usual.
+- **Nothing in the site changes.** For requests that come through the link, a small must-use plugin
+  (`wpdock-share.php`, only there while sharing) serves WordPress at the link's address. It rewrites
+  the local address in pages, redirects and REST responses. The database isn't touched. Static files
+  that hard-code the local address, such as CSS a page builder wrote to `uploads`, still point at it.
+- **It lasts until you stop sharing**, stop the site or quit WP Dock. Each share gets a new
+  address.
+- WP Dock downloads Cloudflare's `cloudflared` (about 20 MB) the first time you share. It comes
+  from [Cloudflare's GitHub releases](https://github.com/cloudflare/cloudflared/releases), and WP
+  Dock checks its SHA-256 against the one GitHub lists for it. It's kept in
+  `~/Library/Application Support/WP Dock/cloudflared/` and run with its own empty config, so your own
+  `~/.cloudflared` setup isn't used or changed. Its log is the site's `logs/cloudflared.log`.
+- Quick tunnels are meant for testing and demos: Cloudflare may limit how many you open, and
+  doesn't promise they stay up.
 
 ### Logs and debugging
 
@@ -411,27 +508,78 @@ a tool, it opens in the background and the call carries on.
 
 ### What Claude can do
 
-| Tool | What it does |
-| --- | --- |
-| `list_sites` | Every site with its URL, status, folder, versions and WordPress folder, plus the PHP, MySQL and web server versions on offer |
-| `get_site` | One site in detail: admin user, database credentials and port, PHP limits, WP_DEBUG, log paths, backups |
-| `start_site`, `stop_site` | Start or stop a site |
-| `run_wp_cli` | Any WP-CLI command on a site (2 minutes by default, up to 15) |
-| `read_log` | The last lines of the PHP, `debug.log`, web server, PHP-FPM or MySQL log |
-| `query_database` | Read-only SQL (up to 500 rows) |
-| `create_site` | A new site, optionally in a folder (made if it doesn't exist) or from a blueprint |
-| `change_environment` | Switch PHP, MySQL or web server, or turn HTTPS or Xdebug on or off |
-| `set_wp_debug` | Turn WP_DEBUG logging on or off |
-| `create_backup` | Back up a site's files and database |
-| `checkpoint_database` | Save just the database, quickly, before a risky change |
-| `list_backups` | A site's backups and checkpoints, newest first, with their ids |
-| `restore_backup` | Restore a backup, or roll the database back to a checkpoint. The state before is saved first, so it can be undone |
-| `list_plugins` | A site's plugins and themes, with their status, version and available updates |
-| `update_plugins` | Update plugins and themes (named ones, or every one with an update), backing up first |
-| `update_wordpress` | Update WordPress core and its database to the latest (or a newer) release, backing up first |
+| Tool                      | What it does                                                                                                                 |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `list_sites`              | Every site with its URL, status, folder, versions and WordPress folder, plus the PHP, MySQL and web server versions on offer |
+| `get_site`                | One site in detail: admin user, database credentials and port, PHP limits, WP_DEBUG, log paths, backups                      |
+| `start_site`, `stop_site` | Start or stop a site                                                                                                         |
+| `run_wp_cli`              | Any WP-CLI command on a site (2 minutes by default, up to 15)                                                                |
+| `read_log`                | The last lines of the PHP, `debug.log`, web server, PHP-FPM or MySQL log                                                     |
+| `query_database`          | Read-only SQL (up to 500 rows)                                                                                               |
+| `create_site`             | A new site, optionally in a folder (made if it doesn't exist) or from a blueprint                                            |
+| `change_environment`      | Switch PHP, MySQL or web server, or turn HTTPS or Xdebug on or off                                                           |
+| `set_wp_debug`            | Turn WP_DEBUG logging on or off                                                                                              |
+| `create_backup`           | Back up a site's files and database                                                                                          |
+| `checkpoint_database`     | Save just the database, quickly, before a risky change                                                                       |
+| `list_backups`            | A site's backups and checkpoints, newest first, with their ids                                                               |
+| `restore_backup`          | Restore a backup, or roll the database back to a checkpoint. The state before is saved first, so it can be undone            |
+| `list_plugins`            | A site's plugins and themes, with their status, version and available updates                                                |
+| `update_plugins`          | Update plugins and themes (named ones, or every one with an update), backing up first                                        |
+| `update_wordpress`        | Update WordPress core and its database to the latest (or a newer) release, backing up first                                  |
+| `list_abilities`          | The abilities WordPress and the site's plugins register (Abilities API, WordPress 6.9+), with their input and output schemas |
+| `run_ability`             | Run one of those abilities as the site's administrator, with input checked against its schema                                |
+| `scaffold`                | Start a plugin, a block (no build step), a block theme, a child theme, or PHPUnit tests for a plugin or theme                |
+| `list_ai_changes`         | What this conversation, and up to two before it, changed on a site: files added, changed or deleted, and the database        |
+| `undo_ai_changes`         | Put a site back the way it was when a conversation started, backing up the current state first                               |
 
 Claude can also read and edit a site's files directly with its own tools, using the WordPress folder
 `list_sites` gives it. Sites are named by their name, address or id.
+
+### WordPress abilities
+
+WordPress 6.9 added the [Abilities API](https://developer.wordpress.org/apis/abilities-api/): WordPress
+and plugins register what they can do (for example `core/get-site-info`, or a plugin's "create an
+order"), each with a description and a JSON schema for its input and output. `list_abilities` shows a
+site's abilities and `run_ability` runs one, so Claude can use what a site's plugins offer, not just
+WP Dock's own tools. It runs through WP-CLI as the site's administrator, and WordPress checks the
+input, the permission and the output as it would for any caller. There's no plugin to install (the
+MCP Adapter plugin isn't needed). Sites on WordPress before 6.9 get a message to update.
+
+### Scaffolding
+
+`scaffold` creates starter code in a site and returns its folder and files, for Claude to carry on
+editing:
+
+| Kind           | What you get                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `plugin`       | A plugin with a readme (`wp scaffold plugin`)                                                                       |
+| `block`        | A plugin with one dynamic block: `block.json`, `render.php`, `style.css` and plain-JavaScript editor code, no build |
+| `block_theme`  | A block theme: `theme.json`, templates for the blog, single posts and pages and 404, and header and footer parts    |
+| `child_theme`  | A child theme of the theme you name, or of the active one                                                           |
+| `plugin_tests` | PHPUnit tests and a GitHub Actions workflow for an existing plugin (`wp scaffold plugin-tests`)                     |
+| `theme_tests`  | The same for an existing theme                                                                                      |
+
+It never overwrites a folder that's already there, and can activate the new plugin or theme.
+
+### Undo what an AI changed
+
+Each AI conversation (each MCP connection) is tracked per site. The first time it names a site, WP
+Dock notes every file in the WordPress folder (left out: `uploads`, caches and backup-plugin folders)
+and keeps an instant copy of them (an APFS clone, which takes no extra space until a file changes).
+Before its first tool call that can change the site, it also saves a database checkpoint.
+
+The site's **Overview** then shows an **AI changes** row for each of the last three conversations.
+**Review…** lists the files added, changed and deleted since it started, and offers:
+
+- **Undo all of it**: backs up the current state ("Before undoing … changes", in **Backups**), then puts
+  the changed and deleted files back, removes the added ones, and rolls the database back to the
+  checkpoint. If the undo was a mistake, restore that backup.
+- **Keep changes**: stops tracking the conversation. Its database checkpoint stays in **Backups**.
+
+Claude can do the same with `list_ai_changes` and `undo_ai_changes` (only when you ask it to). Claude
+edits files with its own tools, so the list is everything changed in the folder since the
+conversation started, whoever changed it; and rolling the database back also undoes anything else
+saved since. The oldest conversation's tracking, and its checkpoint, go when a fourth starts.
 
 ### Safety
 
@@ -561,16 +709,18 @@ Electron main process (src/main)
 
 ### Where things live
 
-| What | Where |
-| --- | --- |
-| Sites | `~/WP Dock Sites/<site>/` (`public/` is the WordPress root, plus `conf/` and `logs/`) |
-| App data (`sites.json`, `settings.json`, `folders.json`, `blueprints.json`) | `~/Library/Application Support/WP Dock/` |
-| MySQL data | `~/Library/Application Support/WP Dock/mysql/<site>/` |
-| Backups | `~/Library/Application Support/WP Dock/backups/<site>/` |
-| Snapshot blueprints | `~/Library/Application Support/WP Dock/blueprints/<id>/` |
-| Downloaded PHP and MySQL versions | `~/Library/Application Support/WP Dock/services/` |
-| Router, Mailpit and AI tool logs | `~/Library/Application Support/WP Dock/logs/` |
-| Site logs (PHP, FPM, web server, MySQL) | `~/WP Dock Sites/<site>/logs/` |
+| What                                                                        | Where                                                                                 |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Sites                                                                       | `~/WP Dock Sites/<site>/` (`public/` is the WordPress root, plus `conf/` and `logs/`) |
+| App data (`sites.json`, `settings.json`, `folders.json`, `blueprints.json`) | `~/Library/Application Support/WP Dock/`                                              |
+| MySQL data                                                                  | `~/Library/Application Support/WP Dock/mysql/<site>/`                                 |
+| Backups                                                                     | `~/Library/Application Support/WP Dock/backups/<site>/`                               |
+| What AI conversations changed (file lists and clones)                       | `~/WP Dock Sites/<site>/ai-sessions/`                                                 |
+| Snapshot blueprints                                                         | `~/Library/Application Support/WP Dock/blueprints/<id>/`                              |
+| Downloaded PHP and MySQL versions                                           | `~/Library/Application Support/WP Dock/services/`                                     |
+| `cloudflared`, for share links                                              | `~/Library/Application Support/WP Dock/cloudflared/`                                  |
+| Router, Mailpit and AI tool logs                                            | `~/Library/Application Support/WP Dock/logs/`                                         |
+| Site logs (PHP, FPM, web server, MySQL)                                     | `~/WP Dock Sites/<site>/logs/`                                                        |
 
 `settings.json` holds the sites folder, the ports (`http`, `https`, `caddyAdmin`, `mailpitSmtp`,
 `mailpitUi`, `siteBase`), `aiAccess`, and the menu bar switches (`menuBar`, `keepRunningInMenuBar`).
@@ -590,14 +740,20 @@ WP Dock has no accounts, no analytics and no telemetry. It only goes online to:
   `api.wordpress.org` with the names and versions of the installed plugins and themes, as wp-admin
   does, and plugins with their own updater ask their own servers. Updates are downloaded from the
   same places;
-- install the plugins and theme a blueprint names, from WordPress.org, and, when you save a site as a
+- install the plugins and theme a blueprint names, from WordPress.org (a Playground blueprint can also
+  name `https://` zips and files to download, which WP Dock lists when you import it), and, when you save a site as a
   settings blueprint, ask `api.wordpress.org` which of its active plugins and theme it hosts (only
   their slugs are sent);
 - download a PHP or MySQL version the first time a site needs one that isn't bundled: PHP 8.x from
   `dl.static-php.dev`, MySQL 8.x from `cdn.mysql.com`, and PHP 7.4 and MySQL 5.7, which WP Dock
-  builds itself, from WP Dock's own releases on GitHub (`github.com/wpankit/WP-Dock`).
+  builds itself, from WP Dock's own releases on GitHub (`github.com/wpankit/WP-Dock`);
+- download Cloudflare's `cloudflared` from its GitHub releases (`github.com/cloudflare/cloudflared`)
+  the first time you share a site, and, while a share link is open, keep a connection to Cloudflare
+  that brings the link's visitors to that site (and only to it);
+- connect over SSH to the server you enter, when you check a live site's connection or pull from it.
 
-Your sites, databases and logs stay on your Mac. The AI tools only work through a local socket, and
+Your sites, databases and logs stay on your Mac; a site you share is only reachable through its link
+while the link is open. The AI tools only work through a local socket, and
 only when you've connected an AI app yourself.
 
 ## Build from source
@@ -632,26 +788,13 @@ how the bundled binaries are fetched, verified and signed, see
 
 **Moving sites in and out**
 
-- All-in-One WP Migration `.wpress` imports
-- Pull from and push to a live site over SSH: files and database, with the URLs rewritten, on any host
+- Push a local site to a live host over SSH: files and database, with the URLs rewritten (pulling a
+  live site already works)
 - Multisite (subdomain and subdirectory), including migrating multisite sites from Local
-
-**Sharing**
-
-- A temporary public link to a site, for client reviews, without deploying it anywhere
-
-**AI tools (Claude)**
-
-- Each site's own WordPress abilities (WordPress's Abilities API and its MCP Adapter), so Claude can
-  use what the site's plugins offer, not just WP Dock's tools
-- Undo everything Claude changed in a session: a database checkpoint when the session starts, and a
-  list of the files it changed
-- Scaffolding: new plugins, blocks, themes and test setups
 
 **Blueprints**
 
-- WordPress Playground's `blueprint.json` format, so the same blueprint works in Playground, Studio
-  by WordPress.com and WP Dock
+- Version 2 of WordPress Playground's blueprint format (version 1 works today)
 
 **Debugging**
 

@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type {
@@ -8,17 +8,23 @@ import type {
   CreateSiteInput,
   ExtensionRef,
   ImportSiteInput,
+  LiveConnection,
   LogKind,
   MenuItemSpec,
   PhpLimits,
+  PullNewSiteInput,
+  PullOptions,
   SiteChanges,
+  WpressInfo,
 } from '../shared/types'
 import {
   blueprintFile,
   blueprintFromSite,
   createSite,
   deleteBlueprint,
-  importBlueprintFile,
+  findBlueprint,
+  addBlueprint,
+  readBlueprintFile,
   saveBlueprint,
 } from './blueprints'
 import { AutoBackups } from './auto-backups'
@@ -43,6 +49,10 @@ import { saveSettings } from './store'
 import { MenuBar } from './tray'
 import { run } from './util/proc'
 import { wordpressVersions } from './wp-versions'
+import { isWpress, readWpress, wpressProblem } from './wpress'
+import { checkConnection, probeLive, pullNewSite, pullSite } from './live'
+import { nearestMysql, nearestPhp } from './catalog'
+import { playgroundUrl, toPlaygroundJson } from './playground'
 
 const REPO_URL = 'https://github.com/wpankit/WP-Dock'
 
@@ -181,6 +191,32 @@ function registerIpc() {
   handle('state:get', () => manager.snapshot())
   handle('site:create', (input: CreateSiteInput) => createSite(manager, input))
   handle('site:import', (input: ImportSiteInput) => manager.importSite(input))
+  handle('live:inspect', async (live: LiveConnection) => (await probeLive(checkConnection(live))).info)
+  handle('live:new-site', (input: PullNewSiteInput) => pullNewSite(manager, input))
+  handle('live:pull', (id: string, live: LiveConnection, opts: PullOptions) => pullSite(manager, id, live, opts))
+  handle('ai:changes', (siteId: string, sessionId: string) => manager.ai.changes(siteId, sessionId))
+  handle('ai:undo', async (siteId: string, sessionId: string) => {
+    await manager.ai.undo(siteId, sessionId)
+  })
+  handle('ai:dismiss', (siteId: string, sessionId: string) => manager.ai.dismiss(siteId, sessionId))
+  handle('share:start', (id: string) => manager.shares.start(id))
+  handle('share:stop', (id: string) => manager.shares.stop(id))
+  handle('import:inspect-wpress', async (file: string): Promise<WpressInfo> => {
+    if (!path.isAbsolute(file) || !isWpress(file)) throw new Error('Choose a .wpress file')
+    const c = await readWpress(file)
+    const php = c.pkg.PHP?.Version ?? ''
+    const mysql = c.pkg.Database?.Version ?? ''
+    return {
+      homeUrl: c.pkg.HomeURL ?? c.pkg.SiteURL ?? '',
+      wpVersion: c.pkg.WordPress?.Version ?? '',
+      phpVersion: php,
+      mysqlVersion: mysql,
+      files: c.files,
+      bytes: c.bytes,
+      suggested: { php: nearestPhp(php || '8.2'), mysql: nearestMysql(mysql || '8.0') },
+      problem: wpressProblem(c),
+    }
+  })
   handle('site:start', (id: string) => manager.startSite(id))
   handle('site:stop', (id: string) => manager.stopSite(id))
   handle('site:change', (id: string, changes: SiteChanges) => manager.changeSite(id, changes))
@@ -328,26 +364,74 @@ function registerIpc() {
     await deleteBlueprint(manager, id, (p) => shell.trashItem(p))
     return true
   })
-  handle('blueprint:export', async (id: string) => {
-    const file = blueprintFile(manager, id)
+  handle('blueprint:export', async (id: string, format?: 'wpdock' | 'playground') => {
+    const pg = format === 'playground' || !!manager.blueprints.find((b) => b.id === id)?.playground
+    const file = blueprintFile(manager, id, pg ? 'playground' : 'wpdock')
     const res = await dialog.showSaveDialog(win!, {
-      title: `Save “${file.name}”`,
-      defaultPath: path.join(os.homedir(), 'Desktop', `${slugify(file.name)}.wpdock-blueprint.json`),
-      filters: [{ name: 'WP Dock blueprint', extensions: ['json'] }],
+      title: `Save “${file.name}”${pg ? ' for WordPress Playground' : ''}`,
+      defaultPath: path.join(
+        os.homedir(),
+        'Desktop',
+        `${slugify(file.name)}.${pg ? 'blueprint' : 'wpdock-blueprint'}.json`,
+      ),
+      filters: [{ name: pg ? 'Playground blueprint' : 'WP Dock blueprint', extensions: ['json'] }],
     })
     if (res.canceled || !res.filePath) return null
     writeFileSync(res.filePath, file.text)
+    if (file.left.length) {
+      await dialog.showMessageBox(win!, {
+        type: 'info',
+        message: 'Saved for WordPress Playground',
+        detail: `Playground and Studio set these up their own way, so the file leaves out ${file.left.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`,
+      })
+    }
     shell.showItemInFolder(res.filePath)
     return res.filePath
+  })
+  handle('blueprint:try-playground', async (id: string) => {
+    const bp = findBlueprint(manager, id)
+    if (bp.kind === 'snapshot')
+      throw new Error("Snapshot blueprints hold a whole site, so they can't open in Playground")
+    await shell.openExternal(playgroundUrl(toPlaygroundJson(bp).json))
   })
   handle('blueprint:import', async () => {
     const res = await dialog.showOpenDialog(win!, {
       title: 'Import a blueprint',
+      message: 'A WP Dock blueprint, or a blueprint.json from WordPress Playground or Studio',
       properties: ['openFile'],
-      filters: [{ name: 'WP Dock blueprint', extensions: ['json'] }],
+      filters: [{ name: 'Blueprint', extensions: ['json'] }],
     })
     if (res.canceled || !res.filePaths[0]) return null
-    return importBlueprintFile(manager, readFileSync(res.filePaths[0], 'utf8').slice(0, 1_000_000))
+    const file = res.filePaths[0]
+    if (statSync(file).size > 2_000_000) throw new Error('That file is too big to be a blueprint (over 2 MB)')
+    const { bp, playground } = readBlueprintFile(manager, readFileSync(file, 'utf8'), file)
+    if (playground) {
+      const steps = playground.playground.summary
+      const lines = [
+        steps.length
+          ? `New sites from it will:\n• ${steps.slice(0, 12).join('\n• ')}`
+          : 'It has no steps WP Dock can run.',
+        steps.length > 12 ? `…and ${steps.length - 12} more steps.` : '',
+        playground.playground.skipped.length
+          ? `Skipped, as WP Dock can't do them: ${playground.playground.skipped.join('; ')}.`
+          : '',
+        playground.needsTrust
+          ? 'It runs code or commands, writes files or downloads plugins from outside WordPress.org. Here that ' +
+            'happens on your Mac with your permissions, not in Playground’s browser sandbox, so only import ' +
+            'blueprints from people you trust.'
+          : '',
+      ].filter(Boolean)
+      const { response } = await dialog.showMessageBox(win!, {
+        type: playground.needsTrust ? 'warning' : 'question',
+        buttons: ['Import', 'Cancel'],
+        defaultId: playground.needsTrust ? 1 : 0,
+        cancelId: 1,
+        message: `Import “${bp.name}” from WordPress Playground?`,
+        detail: lines.join('\n\n'),
+      })
+      if (response !== 0) return null
+    }
+    return addBlueprint(manager, bp)
   })
 
   handle('log:read', (id: string, kind: LogKind) => manager.readLog(id, kind))
@@ -402,10 +486,18 @@ function registerIpc() {
     await shell.openExternal(manager.mailpit.uiUrl)
   })
 
-  handle('dialog:pick', async (kind: 'zip' | 'sql') => {
+  handle('dialog:pick', async (kind: 'zip' | 'sql' | 'key') => {
+    if (kind === 'key') {
+      const res = await dialog.showOpenDialog(win!, {
+        title: 'Choose your SSH private key',
+        defaultPath: path.join(os.homedir(), '.ssh'),
+        properties: ['openFile', 'showHiddenFiles'],
+      })
+      return res.canceled ? null : res.filePaths[0]
+    }
     const filters =
       kind === 'zip'
-        ? [{ name: 'Site files (.zip)', extensions: ['zip'] }]
+        ? [{ name: 'Site backup (.zip, .wpress)', extensions: ['zip', 'wpress'] }]
         : [{ name: 'Database dump (.sql, .sql.gz)', extensions: ['sql', 'gz'] }]
     const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters })
     return res.canceled ? null : res.filePaths[0]

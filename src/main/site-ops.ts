@@ -10,7 +10,7 @@ import type { Task } from './tasks'
 import { run, runOk } from './util/proc'
 
 /** Folder of one site's backups: ~/Library/Application Support/WP Dock/backups/<site>/<backup-id>/ */
-const backupsRoot = (id: string) => dataPath('backups', id)
+export const backupsRoot = (id: string) => dataPath('backups', id)
 
 const stamp = () =>
   new Date()
@@ -204,19 +204,7 @@ export function restoreBackup(
           renameSync(p.public, previous)
           renameSync(`${p.public}.restoring`, p.public)
         }
-        await m.withDb(
-          site,
-          async (db) => {
-            task.log('Restoring the database…')
-            await db.dropDatabase(site.db.name)
-            await db.createDatabase(site.db.name)
-            await importDump(site, db, path.join(dir, 'database.sql.gz'), task)
-            // The backup's wp-config may predate a port or URL change.
-            await configureWpConfig(site, db, task)
-            await rewriteSiteUrl(site, db, m.siteUrl(site), task)
-          },
-          task,
-        )
+        await restoreDatabase(m, site, path.join(dir, 'database.sql.gz'), task)
         rmSync(previous, { recursive: true, force: true })
         task.log(filesToo ? 'Backup restored' : 'Database rolled back')
         return saved
@@ -228,6 +216,23 @@ export function restoreBackup(
         rmSync(`${p.public}.restoring`, { recursive: true, force: true })
       }
     }),
+  )
+}
+
+/** Replace the site's database with a dump, for callers that already hold the site's lock. */
+export async function restoreDatabase(m: SiteManager, site: Site, dump: string, task: Task): Promise<void> {
+  await m.withDb(
+    site,
+    async (db) => {
+      task.log('Restoring the database…')
+      await db.dropDatabase(site.db.name)
+      await db.createDatabase(site.db.name)
+      await importDump(site, db, dump, task)
+      // The dump's wp-config may predate a port or URL change.
+      await configureWpConfig(site, db, task)
+      await rewriteSiteUrl(site, db, m.siteUrl(site), task)
+    },
+    task,
   )
 }
 

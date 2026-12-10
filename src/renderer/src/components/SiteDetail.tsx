@@ -12,6 +12,9 @@ import type {
 import type { Run } from '../App'
 import { Copyable, LogView, TaskCard, Toggle, errMsg, formatBytes, siteUrl } from './common'
 import { DomainDialog } from './DomainDialog'
+import { PullDialog } from './PullDialog'
+import { ShareRow } from './ShareRow'
+import { AiChangesRows } from './AiChanges'
 import { PluginsTab, updatesLabel } from './PluginsTab'
 import { wpUpdateFor } from '../../../shared/wp-version'
 
@@ -90,6 +93,11 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
             <span>{WEB_LABEL[site.webServer]}</span>
             <span>PHP {site.php}</span>
             <span>MySQL {site.mysql}</span>
+            {state.shares?.[site.id]?.status === 'on' && (
+              <span className="chip-shared" title={state.shares[site.id].url}>
+                Shared publicly
+              </span>
+            )}
             {site.https && <span>HTTPS</span>}
             {site.xdebug && <span>Xdebug</span>}
             {site.wpVersion && (
@@ -225,9 +233,11 @@ function Overview({
   const url = siteUrl(state, site.domain, site.https)
   const envKey = `${site.php}-${site.mysql}-${site.webServer}-${site.https}-${site.xdebug}`
   const [changingDomain, setChangingDomain] = useState(false)
+  const [pulling, setPulling] = useState(false)
   return (
     <>
       {changingDomain && <DomainDialog site={site} state={state} onClose={() => setChangingDomain(false)} />}
+      {pulling && <PullDialog site={site} run={run} onClose={() => setPulling(false)} />}
       <EnvironmentCard key={envKey} site={site} state={state} run={run} busy={busy} />
       <div className="cards">
         <section className="card">
@@ -285,6 +295,21 @@ function Overview({
 
       <PhpLimitsForm key={JSON.stringify(site.phpLimits)} site={site} run={run} />
 
+      <AiChangesRows site={site} state={state} run={run} busy={busy} />
+      <ShareRow site={site} state={state} run={run} busy={busy} />
+      <section className="tools-row">
+        <div>
+          <strong>Live site</strong>
+          <span>
+            {site.live
+              ? `Pull the database and files again from ${site.live.ssh}.`
+              : 'Copy the database and files from the live site over SSH.'}
+          </span>
+        </div>
+        <button className="btn" disabled={busy} onClick={() => setPulling(true)}>
+          Pull…
+        </button>
+      </section>
       <section className="tools-row">
         <div>
           <strong>Clone</strong>

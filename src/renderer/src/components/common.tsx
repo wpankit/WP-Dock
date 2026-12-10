@@ -55,9 +55,27 @@ function CopyIcon() {
   )
 }
 
+/** A small button that copies a value, and shows a tick for a moment. */
+export function CopyButton({ value, label }: { value: string; label?: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      className="icon-btn"
+      title={copied ? 'Copied' : 'Copy'}
+      aria-label={`Copy ${label ?? value}`}
+      onClick={() => {
+        void navigator.clipboard.writeText(value)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1200)
+      }}
+    >
+      {copied ? '✓' : <CopyIcon />}
+    </button>
+  )
+}
+
 export function Copyable({ value, display, secret = false }: { value: string; display?: string; secret?: boolean }) {
   const [shown, setShown] = useState(!secret)
-  const [copied, setCopied] = useState(false)
   return (
     <span className="copyable">
       <code title={shown ? value : undefined}>{shown ? (display ?? value) : '•'.repeat(10)}</code>
@@ -66,18 +84,7 @@ export function Copyable({ value, display, secret = false }: { value: string; di
           {shown ? 'Hide' : 'Show'}
         </button>
       )}
-      <button
-        className="icon-btn"
-        title={copied ? 'Copied' : 'Copy'}
-        aria-label={`Copy ${display ?? value}`}
-        onClick={() => {
-          void navigator.clipboard.writeText(value)
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1200)
-        }}
-      >
-        {copied ? '✓' : <CopyIcon />}
-      </button>
+      <CopyButton value={value} label={display ?? value} />
     </span>
   )
 }

@@ -4,17 +4,19 @@ import type {
   AutoBackup,
   Backup,
   LogKind,
+  MenuItemSpec,
   PhpLimits,
   Site,
   SiteChanges,
   WebServer,
 } from '../../../shared/types'
 import type { Run } from '../App'
-import { Copyable, LogView, TaskCard, Toggle, errMsg, formatBytes, siteUrl } from './common'
+import { CopyButton, Copyable, LogView, TaskCard, Toggle, errMsg, formatBytes, siteUrl } from './common'
 import { DomainDialog } from './DomainDialog'
 import { PullDialog } from './PullDialog'
 import { ShareRow } from './ShareRow'
 import { AiChangesRows } from './AiChanges'
+import { CodeIcon, DashboardIcon, DatabaseIcon, FolderIcon, GlobeIcon, TerminalIcon } from './icons'
 import { PluginsTab, updatesLabel } from './PluginsTab'
 import { wpUpdateFor } from '../../../shared/wp-version'
 
@@ -38,7 +40,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 const WEB_LABEL: Record<WebServer, string> = { nginx: 'nginx', apache: 'Apache', caddy: 'Caddy' }
 
-type Tab = 'overview' | 'plugins' | 'database' | 'logs' | 'backups'
+type Tab = 'overview' | 'plugins' | 'database' | 'logs' | 'backups' | 'settings'
 
 const TABS: Record<Tab, string> = {
   overview: 'Overview',
@@ -46,6 +48,15 @@ const TABS: Record<Tab, string> = {
   database: 'Database',
   logs: 'Logs',
   backups: 'Backups',
+  settings: 'Settings',
+}
+
+/** A path for display: the home folder as ~, and long paths shortened in the middle (the end is what matters). */
+function shortPath(p: string): string {
+  const home = p.replace(/^\/Users\/[^/]+/, '~')
+  const parts = home.split('/')
+  if (home.length <= 48 || parts.length <= 4) return home
+  return [parts[0] || '/', '…', ...parts.slice(-2)].join('/').replace(/^\/\//, '/')
 }
 
 /** The newest WordPress release (from wordpress.org, cached by the main process), once known. */
@@ -77,18 +88,42 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
   const counts = state.updates[site.id]
   const extUpdates = (counts?.plugins ?? 0) + (counts?.themes ?? 0)
 
+  /** One-off actions, kept out of the way in the ⋯ menu (the sidebar's right-click menu has them too). */
+  const more = async () => {
+    const items: MenuItemSpec[] = [
+      { id: 'clone', label: 'Clone…' },
+      { id: 'blueprint', label: 'Save as Blueprint…' },
+      { id: 'export', label: 'Export…' },
+      { type: 'separator' },
+      { id: 'delete', label: 'Delete Site…' },
+    ]
+    switch (await api.showMenu(items)) {
+      case 'clone':
+        return onClone()
+      case 'blueprint':
+        return onSaveBlueprint()
+      case 'export':
+        return run('Export', () => api.exportSite(site.id))
+      case 'delete':
+        return run('Delete', () => api.deleteSite(site.id))
+    }
+  }
+
   return (
     <div className="detail">
       <header className="detail-head">
         <div className="title-block">
           <h1>{site.name}</h1>
-          <a
-            className="url"
-            href={url}
-            onClick={(e) => (e.preventDefault(), run('Open site', () => api.openSite(site.id)))}
-          >
-            {url}
-          </a>
+          <div className="url-row">
+            <a
+              className="url"
+              href={url}
+              onClick={(e) => (e.preventDefault(), run('Open site', () => api.openSite(site.id)))}
+            >
+              {url}
+            </a>
+            <CopyButton value={url} label="the site's address" />
+          </div>
           <div className="env-chips">
             <span>{WEB_LABEL[site.webServer]}</span>
             <span>PHP {site.php}</span>
@@ -100,15 +135,20 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
             )}
             {site.https && <span>HTTPS</span>}
             {site.xdebug && <span>Xdebug</span>}
-            {site.wpVersion && (
-              <span
-                className={wpUpdate ? 'chip-update' : undefined}
-                title={wpUpdate ? `WordPress ${wpUpdate} is out` : undefined}
-              >
-                WordPress {site.wpVersion}
-                {wpUpdate && ' · update available'}
-              </span>
-            )}
+            {site.wpVersion &&
+              (wpUpdate && ready ? (
+                <button
+                  type="button"
+                  className="chip-update"
+                  disabled={busy}
+                  title={`WordPress ${wpUpdate} is out. Updates WordPress core and its database; offers to back up first.`}
+                  onClick={() => run('Update WordPress', () => api.updateWordPress(site.id, wpUpdate))}
+                >
+                  WordPress {site.wpVersion} · update to {wpUpdate}…
+                </button>
+              ) : (
+                <span>WordPress {site.wpVersion}</span>
+              ))}
             {ready && extUpdates > 0 && (
               <button type="button" className="chip-update" onClick={() => setTab('plugins')}>
                 {updatesLabel(counts!.plugins, counts!.themes)}
@@ -134,6 +174,15 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
               {rt.status === 'starting' ? 'Starting…' : 'Start'}
             </button>
           )}
+          <button
+            className="btn"
+            aria-label={`More actions for ${site.name}`}
+            title="Clone, save as blueprint, export or delete"
+            disabled={busy || !ready}
+            onClick={() => void more()}
+          >
+            ⋯
+          </button>
         </div>
       </header>
 
@@ -141,7 +190,10 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
 
       <div className="actions">
         <button className="action" disabled={!ready} onClick={() => run('Open site', () => api.openSite(site.id))}>
-          <strong>Open site</strong>
+          <strong>
+            <GlobeIcon />
+            Open site
+          </strong>
           <span>In your browser</span>
         </button>
         <button
@@ -149,23 +201,38 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
           disabled={!ready || !site.admin.user}
           onClick={() => run('WP Admin', () => api.openAdmin(site.id))}
         >
-          <strong>WP Admin</strong>
+          <strong>
+            <DashboardIcon />
+            WP Admin
+          </strong>
           <span>{site.admin.user ? `Logged in as ${site.admin.user}` : 'No admin user found'}</span>
         </button>
         <button className="action" disabled={!ready} onClick={() => run('Files', () => api.openFolder(site.id))}>
-          <strong>Files</strong>
+          <strong>
+            <FolderIcon />
+            Files
+          </strong>
           <span>Show in Finder</span>
         </button>
         <button className="action" disabled={!ready} onClick={() => run('Editor', () => api.openEditor(site.id))}>
-          <strong>Editor</strong>
+          <strong>
+            <CodeIcon />
+            Editor
+          </strong>
           <span>VS Code, Cursor, Zed…</span>
         </button>
         <button className="action" disabled={!ready} onClick={() => run('Shell', () => api.openShell(site.id))}>
-          <strong>Site shell</strong>
+          <strong>
+            <TerminalIcon />
+            Site shell
+          </strong>
           <span>PHP {site.php} + WP-CLI</span>
         </button>
         <button className="action" disabled={!ready} onClick={() => run('Database', () => api.openAdminer(site.id))}>
-          <strong>Database</strong>
+          <strong>
+            <DatabaseIcon />
+            Database
+          </strong>
           <span>Adminer</span>
         </button>
       </div>
@@ -188,21 +255,12 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
               </button>
             ))}
           </nav>
-          {tab === 'overview' && (
-            <Overview
-              site={site}
-              state={state}
-              run={run}
-              busy={busy}
-              onClone={onClone}
-              onSaveBlueprint={onSaveBlueprint}
-              wpUpdate={wpUpdate}
-            />
-          )}
+          {tab === 'overview' && <Overview site={site} state={state} run={run} busy={busy} />}
           {tab === 'plugins' && <PluginsTab site={site} state={state} run={run} busy={busy} />}
           {tab === 'database' && <DatabaseTab site={site} run={run} />}
           {tab === 'logs' && <LogsTab site={site} run={run} />}
           {tab === 'backups' && <BackupsTab site={site} state={state} run={run} busy={busy} />}
+          {tab === 'settings' && <SettingsTab site={site} state={state} run={run} busy={busy} />}
         </>
       )}
     </div>
@@ -211,62 +269,18 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
 
 // ---- Overview ---------------------------------------------------------------------------------------
 
-function Overview({
-  site,
-  state,
-  run,
-  busy,
-  onClone,
-  onSaveBlueprint,
-  wpUpdate,
-}: {
-  site: Site
-  state: AppState
-  run: Run
-  busy: boolean
-  onClone(): void
-  onSaveBlueprint(): void
-  /** A newer WordPress release, if there is one. */
-  wpUpdate: string | null
-}) {
-  const api = window.wpdock
-  const url = siteUrl(state, site.domain, site.https)
-  const envKey = `${site.php}-${site.mysql}-${site.webServer}-${site.https}-${site.xdebug}`
-  const [changingDomain, setChangingDomain] = useState(false)
+function Overview({ site, state, run, busy }: { site: Site; state: AppState; run: Run; busy: boolean }) {
   const [pulling, setPulling] = useState(false)
   return (
     <>
-      {changingDomain && <DomainDialog site={site} state={state} onClose={() => setChangingDomain(false)} />}
       {pulling && <PullDialog site={site} run={run} onClose={() => setPulling(false)} />}
-      <EnvironmentCard key={envKey} site={site} state={state} run={run} busy={busy} />
       <div className="cards">
         <section className="card">
           <h2>Site</h2>
           <dl>
-            <dt>URL</dt>
-            <dd className="dd-row">
-              <Copyable value={url} display={url.replace(/^https?:\/\//, '')} />
-              <button className="btn small" disabled={busy} onClick={() => setChangingDomain(true)}>
-                Change…
-              </button>
-            </dd>
-            <dt>WordPress</dt>
-            <dd className="dd-row">
-              <span>{site.wpVersion || '—'}</span>
-              {wpUpdate && (
-                <button
-                  className="btn small primary"
-                  disabled={busy}
-                  title="Updates WordPress core and its database. Offers to back up first."
-                  onClick={() => run('Update WordPress', () => api.updateWordPress(site.id, wpUpdate))}
-                >
-                  Update to {wpUpdate}…
-                </button>
-              )}
-            </dd>
             <dt>Location</dt>
             <dd className="path" title={site.path}>
-              {site.path.replace(/^\/Users\/[^/]+/, '~')}
+              {shortPath(site.path)}
             </dd>
             <dt>Folder</dt>
             <dd>
@@ -275,7 +289,7 @@ function Overview({
           </dl>
         </section>
         <section className="card">
-          <h2>WP Admin</h2>
+          <h2>Login</h2>
           <dl>
             <dt>Username</dt>
             <dd>{site.admin.user ? <Copyable value={site.admin.user} /> : '—'}</dd>
@@ -293,8 +307,6 @@ function Overview({
         </section>
       </div>
 
-      <PhpLimitsForm key={JSON.stringify(site.phpLimits)} site={site} run={run} />
-
       <AiChangesRows site={site} state={state} run={run} busy={busy} />
       <ShareRow site={site} state={state} run={run} busy={busy} />
       <section className="tools-row">
@@ -310,41 +322,31 @@ function Overview({
           Pull…
         </button>
       </section>
-      <section className="tools-row">
-        <div>
-          <strong>Clone</strong>
-          <span>A full copy under a new name, with its own database.</span>
+    </>
+  )
+}
+
+// ---- Settings ---------------------------------------------------------------------------------------
+
+function SettingsTab({ site, state, run, busy }: { site: Site; state: AppState; run: Run; busy: boolean }) {
+  const url = siteUrl(state, site.domain, site.https)
+  const envKey = `${site.php}-${site.mysql}-${site.webServer}-${site.https}-${site.xdebug}`
+  const [changingDomain, setChangingDomain] = useState(false)
+  return (
+    <>
+      {changingDomain && <DomainDialog site={site} state={state} onClose={() => setChangingDomain(false)} />}
+      <EnvironmentCard key={envKey} site={site} state={state} run={run} busy={busy} />
+      <PhpLimitsForm key={JSON.stringify(site.phpLimits)} site={site} run={run} />
+      <section className="card">
+        <div className="card-head">
+          <h2>Address</h2>
         </div>
-        <button className="btn" disabled={busy} onClick={onClone}>
-          Clone…
-        </button>
-      </section>
-      <section className="tools-row">
-        <div>
-          <strong>Blueprint</strong>
-          <span>Save this site’s setup, or a full copy of it, to start new sites from.</span>
+        <div className="dd-row">
+          <Copyable value={url} display={url.replace(/^https?:\/\//, '')} />
+          <button className="btn small" disabled={busy} onClick={() => setChangingDomain(true)}>
+            Change…
+          </button>
         </div>
-        <button className="btn" disabled={busy} onClick={onSaveBlueprint}>
-          Save as blueprint…
-        </button>
-      </section>
-      <section className="tools-row">
-        <div>
-          <strong>Export</strong>
-          <span>One .zip with the files, a database dump and site details. WP Dock can import it again.</span>
-        </div>
-        <button className="btn" disabled={busy} onClick={() => run('Export', () => api.exportSite(site.id))}>
-          Export…
-        </button>
-      </section>
-      <section className="danger">
-        <div>
-          <strong>Delete site</strong>
-          <span>Moves the folder, database and backups to the Trash.</span>
-        </div>
-        <button className="btn danger" disabled={busy} onClick={() => run('Delete', () => api.deleteSite(site.id))}>
-          Delete…
-        </button>
       </section>
     </>
   )

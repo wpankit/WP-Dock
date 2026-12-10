@@ -28,7 +28,7 @@ import {
   saveBlueprint,
 } from './blueprints'
 import { AutoBackups } from './auto-backups'
-import { addToClaudeDesktop, ControlServer, mcpInfo } from './control'
+import { addToClaudeDesktop, connectClaudeCode, ControlServer, mcpInfo } from './control'
 import { checkUpdatesLater, listExtensions, setExtensionActive, updateExtensions } from './extensions'
 import { isCaTrusted, trustCa } from './https'
 import { dataDir } from './paths'
@@ -308,6 +308,7 @@ function registerIpc() {
     return mcpInfo(control, manager.settings.aiAccess)
   })
   handle('mcp:add-claude-desktop', () => addToClaudeDesktop())
+  handle('mcp:connect-claude-code', () => connectClaudeCode())
 
   handle('backup:list', (id: string) => listBackups(id))
   handle('backup:create', async (id: string, label?: string) => void (await createBackup(manager, id, label)))

@@ -261,11 +261,18 @@ certificates, passwords or API keys.
    git push origin main vx.y.z
    ```
 
-5. Create the GitHub release with the DMG attached, using the changelog entry as the notes:
+5. Create the GitHub release with the DMG attached twice, using the changelog entry as the notes:
 
    ```bash
-   gh release create vx.y.z dist/WP-Dock-x.y.z-arm64.dmg --title "WP Dock x.y.z" --notes-file notes.md
+   cp dist/WP-Dock-x.y.z-arm64.dmg dist/WP-Dock-arm64.dmg
+   gh release create vx.y.z dist/WP-Dock-x.y.z-arm64.dmg dist/WP-Dock-arm64.dmg \
+     --title "WP Dock x.y.z" --notes-file notes.md
    ```
+
+   `WP-Dock-arm64.dmg` is the same file under a name that never changes, so
+   `https://github.com/wpankit/WP-Dock/releases/latest/download/WP-Dock-arm64.dmg` always downloads
+   the newest release. The README and the download buttons on websites link to it, so don't leave it
+   out.
 
 Keep the install steps (including **Open Anyway** for releases that aren't notarized) at the top of
 the release notes, because that's what people read before they download.

@@ -124,8 +124,11 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 **You need:** a Mac with Apple silicon (M1 or later) running macOS 14 Sonoma or later, and about
 1 GB of free disk space (the app is about 725 MB once installed, plus your sites).
 
-1. Download **`WP-Dock-<version>-arm64.dmg`** from the
-   [latest release](https://github.com/wpankit/WP-Dock/releases/latest).
+1. Download
+   [**WP-Dock-arm64.dmg**](https://github.com/wpankit/WP-Dock/releases/latest/download/WP-Dock-arm64.dmg),
+   which is always the newest version. The
+   [latest release](https://github.com/wpankit/WP-Dock/releases/latest) has the same file as
+   `WP-Dock-<version>-arm64.dmg`, with the release notes.
 2. Open the DMG and drag **WP Dock** into **Applications**.
 3. Open WP Dock from Applications. The first time, macOS will block it, because releases aren't
    notarized by Apple yet:

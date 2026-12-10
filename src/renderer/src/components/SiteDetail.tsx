@@ -13,6 +13,7 @@ import type { Run } from '../App'
 import { Copyable, LogView, TaskCard, Toggle, errMsg, formatBytes, siteUrl } from './common'
 import { DomainDialog } from './DomainDialog'
 import { PullDialog } from './PullDialog'
+import { ShareRow } from './ShareRow'
 import { PluginsTab, updatesLabel } from './PluginsTab'
 import { wpUpdateFor } from '../../../shared/wp-version'
 
@@ -91,6 +92,11 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
             <span>{WEB_LABEL[site.webServer]}</span>
             <span>PHP {site.php}</span>
             <span>MySQL {site.mysql}</span>
+            {state.shares?.[site.id]?.status === 'on' && (
+              <span className="chip-shared" title={state.shares[site.id].url}>
+                Shared publicly
+              </span>
+            )}
             {site.https && <span>HTTPS</span>}
             {site.xdebug && <span>Xdebug</span>}
             {site.wpVersion && (
@@ -288,6 +294,7 @@ function Overview({
 
       <PhpLimitsForm key={JSON.stringify(site.phpLimits)} site={site} run={run} />
 
+      <ShareRow site={site} state={state} run={run} busy={busy} />
       <section className="tools-row">
         <div>
           <strong>Live site</strong>

@@ -42,7 +42,7 @@ import {
 import { adminerIndexPhp } from './adminer'
 import { bin, dataPath, hasApache, hasNginx, mysqlPaths, sitePaths, vendorDir } from './paths'
 import { webPortsProblem } from '../shared/ports'
-import { CaddyService, portHolder } from './services/caddy'
+import { CaddyService, portHolder, type CaddySite } from './services/caddy'
 import { MailpitService } from './services/mailpit'
 import { MYSQL_PASSWORD, MYSQL_USER, MysqlServer } from './services/mysql'
 import { DEFAULT_PHP_LIMITS, PhpFpm, validateLimits, wpCli, writeFpmConf, writePhpIni } from './services/php'
@@ -59,6 +59,7 @@ import {
   saveSites,
 } from './store'
 import { Task, TaskList } from './tasks'
+import { ShareManager } from './share'
 import { findFreePort, isPortFree, reapOrphans, run, waitForPort, type ManagedProcess } from './util/proc'
 import { installMuPlugin } from './wp-assets'
 import { isWpress } from './wpress'
@@ -136,6 +137,8 @@ export class SiteManager {
 
   readonly caddy: CaddyService
   readonly mailpit: MailpitService
+  /** Share links (public links through Cloudflare), per site. */
+  readonly shares: ShareManager
   readonly runDir = dataPath('run')
 
   constructor() {
@@ -151,6 +154,8 @@ export class SiteManager {
     const { ports } = this.settings
     this.caddy = new CaddyService({ http: ports.http, https: ports.https, admin: ports.caddyAdmin }, this.runDir)
     this.mailpit = new MailpitService(ports.mailpitSmtp, ports.mailpitUi, this.runDir, () => this.reservedPorts())
+    this.shares = new ShareManager(this)
+    this.shares.clearLeftovers(this.sites)
 
     const watch = (name: ServiceName, svc: { onExit(fn: (c: number | null) => void): void }) =>
       svc.onExit((code) => {
@@ -199,6 +204,7 @@ export class SiteManager {
       tasks: this.tasks.items,
       settings: this.settings,
       env: environment(),
+      shares: this.shares.state,
       httpsTrusted: this.httpsTrusted,
       missingBinaries: this.missingBinaries(),
       packaged: app.isPackaged,
@@ -467,6 +473,8 @@ export class SiteManager {
   }
 
   private async stopProcs(id: string): Promise<void> {
+    // A share link only lives as long as the site runs.
+    await this.shares.stop(id)
     const procs = this.procs.get(id)
     if (!procs) return
     this.procs.delete(id)
@@ -541,20 +549,22 @@ export class SiteManager {
     }
   }
 
+  /** How the router serves a site: through its own nginx/Apache, or PHP over FastCGI. */
+  caddySite(site: Site): CaddySite {
+    return site.webServer === 'caddy'
+      ? {
+          id: site.id,
+          domain: site.domain,
+          https: site.https,
+          root: sitePaths(site.path).public,
+          fpmPort: site.ports.fpm,
+        }
+      : { id: site.id, domain: site.domain, https: site.https, upstreamPort: site.ports.web }
+  }
+
   /** Re-register a running site's router routes (after toggling HTTPS). */
   private async refreshRoute(site: Site): Promise<void> {
-    const p = sitePaths(site.path)
-    if (site.webServer === 'caddy') {
-      await this.caddy.addSite({
-        id: site.id,
-        domain: site.domain,
-        https: site.https,
-        root: p.public,
-        fpmPort: site.ports.fpm,
-      })
-    } else {
-      await this.caddy.addSite({ id: site.id, domain: site.domain, https: site.https, upstreamPort: site.ports.web })
-    }
+    await this.caddy.addSite(this.caddySite(site))
   }
 
   /**
@@ -673,6 +683,7 @@ export class SiteManager {
     if (this.status(id) === 'running') this.touch(id)
     this.setStatus(id, 'stopping')
     try {
+      await this.shares.stop(id)
       if (this.caddy.running) await this.caddy.removeSite(id).catch(() => {})
       await this.stopProcs(id)
     } finally {

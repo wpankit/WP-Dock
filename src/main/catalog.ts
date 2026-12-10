@@ -152,7 +152,7 @@ export interface InstallReporter {
 const fill = (tpl: string, vars: Record<string, string>) => tpl.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`)
 const inflight = new Map<string, Promise<void>>()
 
-async function download(url: string, dest: string, report: InstallReporter): Promise<void> {
+export async function download(url: string, dest: string, report: InstallReporter): Promise<void> {
   const res = await fetch(url, { redirect: 'follow' })
   if (!res.ok || !res.body) throw new Error(`Download failed: ${url} (HTTP ${res.status})`)
   const total = Number(res.headers.get('content-length')) || 0

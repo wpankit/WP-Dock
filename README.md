@@ -17,6 +17,7 @@
 
 <p align="center">
   <a href="https://github.com/wpankit/WP-Dock/releases/latest"><strong>Download for macOS</strong></a> ·
+  <a href="https://wpankit.com/wp-dock/">Website</a> ·
   <a href="#features">Features</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
@@ -30,8 +31,9 @@ its own real server processes, the same kind your sites run on in production, so
 locally works on your host too. There's no Docker, no Homebrew and no `/etc/hosts` editing: download
 the app, press **New site**, and you're in WP Admin a minute later.
 
-It does the same job as Local and WordPress Studio, with its own code. Unlike Studio, it uses native
-PHP and MySQL rather than WebAssembly PHP with SQLite, so real MySQL dumps and multi-GB imports work.
+It does the same job as Local and WordPress Studio, with its own code. Unlike Studio, which uses
+SQLite by default, it runs real MySQL, so your production dumps and multi-GB imports work. There's a
+[side-by-side comparison](https://wpankit.com/wp-dock/#compare) on the website.
 If you use Local today, WP Dock can copy your sites over in one click without touching them in Local.
 
 ## Contents
@@ -345,8 +347,8 @@ and writes them, so the same blueprint can set up a site in all three:
   steps with WP-CLI, in order.
 - **⋯ → Export as blueprint.json (Playground, Studio)…** saves a settings blueprint in Playground's
   format: the PHP and WordPress versions, the plugins and theme, clean start, permalinks, timezone,
-  "Discourage search engines" and WP_DEBUG. Playground and Studio have no web server, MySQL version,
-  HTTPS, Xdebug, PHP limits or folders to set, so those are left out (WP Dock says which). A blueprint
+  "Discourage search engines" and WP_DEBUG. Blueprints have no field for the web server, MySQL
+  version, HTTPS, Xdebug, PHP limits or folders, so those are left out (WP Dock says which). A blueprint
   imported from Playground is saved back exactly as it came.
 - **⋯ → Open in WordPress Playground** opens the blueprint in Playground in your browser, to try it
   or share it. The blueprint goes in the part of the link after `#`, which browsers don't send to any

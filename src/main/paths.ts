@@ -3,18 +3,28 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { exe, isWin } from './platform'
 
 /** Where the bundled binaries live: ./vendor in development, Contents/Resources/vendor when packaged. */
 export function vendorDir(): string {
   return app.isPackaged ? path.join(process.resourcesPath, 'vendor') : path.join(app.getAppPath(), 'vendor')
 }
 
-/** ~/Library/Application Support/WP Dock */
+/** ~/Library/Application Support/WP Dock on macOS, %LOCALAPPDATA%\\WP Dock on Windows (see index.ts). */
 export function dataDir(): string {
   return app.getPath('userData')
 }
 
 export const dataPath = (...parts: string[]): string => path.join(dataDir(), ...parts)
+
+/**
+ * Where an installed WP Dock keeps its data. Windows uses the local (not roaming) AppData folder, since
+ * the databases and runtimes in it are large and belong to this PC; the MCP server works it out the same way.
+ */
+export const standardDataDir = (): string =>
+  isWin
+    ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'WP Dock')
+    : path.join(app.getPath('appData'), 'WP Dock')
 
 export const defaultSitesRoot = (): string => path.join(os.homedir(), 'WP Dock Sites')
 
@@ -23,8 +33,8 @@ export const shortHash = (s: string): string => createHash('sha1').update(s).dig
 
 /** Versionless tools. PHP and MySQL are versioned and resolved through catalog.ts. */
 export const bin = {
-  caddy: () => path.join(vendorDir(), 'caddy', 'caddy'),
-  mailpit: () => path.join(vendorDir(), 'mailpit', 'mailpit'),
+  caddy: () => path.join(vendorDir(), 'caddy', exe('caddy')),
+  mailpit: () => path.join(vendorDir(), 'mailpit', exe('mailpit')),
   wpCli: () => path.join(vendorDir(), 'wp-cli', 'wp-cli.phar'),
   adminer: () => path.join(vendorDir(), 'adminer', 'adminer.php'),
   nginxDir: () => path.join(vendorDir(), 'nginx'),
@@ -32,6 +42,8 @@ export const bin = {
   apacheDir: () => path.join(vendorDir(), 'apache'),
   httpd: () => path.join(vendorDir(), 'apache', 'bin', 'httpd'),
   xdebug: (phpMinor: string) => path.join(vendorDir(), 'xdebug', phpMinor, 'xdebug.so'),
+  /** Mozilla's CA bundle (Windows only: macOS has /etc/ssl/cert.pem), for PHP's OpenSSL and curl. */
+  cacert: () => path.join(vendorDir(), 'cacert', 'cacert.pem'),
 }
 
 export const hasNginx = () => existsSync(bin.nginx())

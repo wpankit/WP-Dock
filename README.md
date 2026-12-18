@@ -169,6 +169,31 @@ they're kept. Versions before 0.3.2 don't have the notice: to hear about new ver
 5. If you connected Claude, remove the `wp-dock` entry: in Claude Desktop, **Settings → Developer →
    Edit Config**; in Claude Code, run `claude mcp remove wp-dock --scope user`.
 
+### Windows (beta)
+
+There is an early build for **Windows 10 (1809 or later) and Windows 11 on x64 PCs**. It runs the same
+sites the same way: Caddy in front, real MySQL, and PHP for each site (php-cgi with a pool of workers,
+since Windows has no PHP-FPM), plus Mailpit, WP-CLI, Adminer, backups, blueprints, the share link and
+the AI tools. Its downloads are the official Windows builds: PHP from windows.php.net and MySQL from
+Oracle.
+
+- **Install:** run `WP-Dock-Setup-<version>-x64.exe` from a release marked as a pre-release. It
+  installs for your user only, without administrator rights. The installer isn't code-signed yet, so
+  Windows SmartScreen warns the first time: click **More info**, then **Run anyway**.
+- **You also need** the
+  [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe), which
+  PHP and MySQL use. Most PCs already have it; WP Dock tells you if it's missing.
+- **Not in the beta yet:** nginx and Apache (sites use Caddy), Xdebug, moving sites from Local, and
+  pulling a site from a live server. They show as unavailable, or say so when you try them.
+- **Where things are:** sites in `%USERPROFILE%\WP Dock Sites`, everything else (databases, backups,
+  settings, downloaded PHP and MySQL versions) in `%LOCALAPPDATA%\WP Dock`. Uninstalling WP Dock
+  keeps both.
+- **HTTPS:** **Trust certificate** adds WP Dock's certificate to your user's Trusted Root store, and
+  Windows asks you to confirm. Remove it in `certmgr.msc` → Trusted Root Certification Authorities.
+- Every change is checked by an automated test on GitHub's Windows machines (it makes a site, loads
+  it, sends mail and stops it), but it hasn't been used on many real PCs yet. Please
+  [report anything that goes wrong](https://github.com/wpankit/WP-Dock/issues/new/choose).
+
 ## Quick start
 
 ![The New WordPress site window with a site name, WordPress version, web server, PHP and MySQL](docs/screenshots/new-site.png)

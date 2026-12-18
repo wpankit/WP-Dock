@@ -13,6 +13,10 @@
 //   vendor/wp-cli/wp-cli.phar
 //   vendor/adminer/adminer.php
 //   vendor/manifest.json   (installed versions)
+//
+// On Windows (the x64 beta) the same folders get each component's `win32` download from binaries.json:
+//   vendor/php/<major.minor>/{php.exe,php-cgi.exe,ext/…}, vendor/mysql/<major.minor>/bin/mysqld.exe,
+//   vendor/caddy/caddy.exe, vendor/mailpit/mailpit.exe, and vendor/cacert/cacert.pem.
 
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync } from 'node:fs'
@@ -34,12 +38,18 @@ const args = process.argv.slice(2)
 const force = args.includes('--force')
 const only = args.filter((a) => !a.startsWith('--'))
 
-if (process.platform !== 'darwin' || process.arch !== 'arm64') {
-  console.error(
-    `WP Dock currently ships Apple Silicon (darwin/arm64) binaries only; this is ${process.platform}/${process.arch}.`,
-  )
+const win = process.platform === 'win32'
+const target = `${process.platform}/${process.arch}`
+if (target !== 'darwin/arm64' && target !== 'win32/x64') {
+  console.error(`WP Dock ships binaries for Apple Silicon (darwin/arm64) and Windows x64 only; this is ${target}.`)
   process.exit(1)
 }
+/** A program's file name here: `caddy` is `caddy.exe` on Windows. */
+const exe = (name) => (win ? `${name}.exe` : name)
+/** Windows' own bsdtar reads .zip files; a Git for Windows tar earlier on PATH can't. */
+const tarBin = win ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
+/** chmod +x, which Windows doesn't need. */
+const makeExecutable = (file) => (win ? Promise.resolve() : chmod(file, 0o755))
 
 const manifestPath = path.join(vendor, 'manifest.json')
 const manifest = existsSync(manifestPath) ? JSON.parse(await readFile(manifestPath, 'utf8')) : {}
@@ -103,7 +113,7 @@ async function verifySha256(file, key) {
 
 async function untar(archive, dir) {
   await mkdir(dir, { recursive: true })
-  await run('tar', ['-xzf', archive, '-C', dir])
+  await run(tarBin, [archive.endsWith('.zip') ? '-xf' : '-xzf', archive, '-C', dir])
 }
 
 async function freshTmp(name) {
@@ -131,14 +141,30 @@ const components = {
       const version = spec.php.versions[minor]
       const dir = path.join(vendor, 'php', minor)
       const key = `php-${minor}`
-      if (upToDate(key, version, [path.join(dir, 'php'), path.join(dir, 'php-fpm')])) {
+      const bins = win ? ['php.exe', 'php-cgi.exe'] : ['php', 'php-fpm']
+      if (
+        upToDate(
+          key,
+          version,
+          bins.map((b) => path.join(dir, b)),
+        )
+      ) {
         console.log(`  php ${version}: up to date`)
         continue
       }
       const tmp = await freshTmp(key)
       const out = path.join(tmp, 'out')
       const own = spec.php.builds?.[minor]
-      if (own) {
+      if (win) {
+        console.log(`  php ${version} (windows.php.net, non-thread-safe x64)`)
+        const archive = path.join(tmp, 'php.zip')
+        const vars = { version, vs: spec.php.win32.vs[minor] }
+        await downloadFirst(
+          spec.php.win32.urls.map((u) => fill(u, vars)),
+          archive,
+        )
+        await untar(archive, out)
+      } else if (own) {
         // WP Dock's own build (scripts/build-php74.sh): one archive with php, php-fpm and its .so files.
         console.log(`  php ${version} (WP Dock build)`)
         const archive = path.join(tmp, 'php.tar.gz')
@@ -154,7 +180,7 @@ const components = {
           await untar(archive, out)
         }
       }
-      for (const bin of ['php', 'php-fpm']) await chmod(path.join(out, bin), 0o755)
+      for (const bin of bins) await makeExecutable(path.join(out, bin))
       await install(out, dir)
       await rm(tmp, { recursive: true, force: true })
       manifest[key] = version
@@ -166,18 +192,18 @@ const components = {
       const { version, urls } = spec.mysql.versions[minor]
       const dir = path.join(vendor, 'mysql', minor)
       const key = `mysql-${minor}`
-      if (upToDate(key, version, [path.join(dir, 'bin', 'mysqld'), path.join(dir, 'bin', 'mysql')])) {
+      if (upToDate(key, version, [path.join(dir, 'bin', exe('mysqld')), path.join(dir, 'bin', exe('mysql'))])) {
         console.log(`  mysql ${version}: up to date`)
         continue
       }
-      console.log(`  mysql ${version} (macOS arm64 tarball)`)
+      console.log(`  mysql ${version} (${win ? 'Windows x64 zip' : 'macOS arm64 tarball'})`)
       const tmp = await freshTmp(key)
-      const archive = path.join(tmp, 'mysql.tar.gz')
+      const archive = path.join(tmp, win ? 'mysql.zip' : 'mysql.tar.gz')
       await downloadFirst(
-        urls.map((u) => fill(u, { version })),
+        (win ? spec.mysql.win32.urls : urls).map((u) => fill(u, { version, minor })),
         archive,
       )
-      await verifySha256(archive, `mysql-${version}`)
+      if (!win) await verifySha256(archive, `mysql-${version}`)
       const out = path.join(tmp, 'out')
       await untar(archive, out)
       const [top] = (await readdir(out)).filter((n) => n.startsWith('mysql-'))
@@ -194,13 +220,13 @@ const components = {
   async caddy() {
     const { version } = spec.caddy
     const dir = path.join(vendor, 'caddy')
-    if (upToDate('caddy', version, [path.join(dir, 'caddy')])) {
+    if (upToDate('caddy', version, [path.join(dir, exe('caddy'))])) {
       console.log(`  caddy ${version}: up to date`)
       return
     }
     console.log(`  caddy ${version}`)
     const tmp = await freshTmp('caddy')
-    const url = fill(spec.caddy.url, { version })
+    const url = fill(win ? spec.caddy.win32.url : spec.caddy.url, { version })
     const archive = path.join(tmp, path.basename(url))
     await downloadFirst([url], archive)
     const sums = await fetchText(fill(spec.caddy.checksums, { version }))
@@ -212,7 +238,7 @@ const components = {
     console.log('    sha512 verified')
     const out = path.join(tmp, 'out')
     await untar(archive, out)
-    await chmod(path.join(out, 'caddy'), 0o755)
+    await makeExecutable(path.join(out, 'caddy'))
     await install(out, dir)
     await rm(tmp, { recursive: true, force: true })
     manifest.caddy = version
@@ -221,17 +247,17 @@ const components = {
   async mailpit() {
     const { version } = spec.mailpit
     const dir = path.join(vendor, 'mailpit')
-    if (upToDate('mailpit', version, [path.join(dir, 'mailpit')])) {
+    if (upToDate('mailpit', version, [path.join(dir, exe('mailpit'))])) {
       console.log(`  mailpit ${version}: up to date`)
       return
     }
     console.log(`  mailpit ${version}`)
     const tmp = await freshTmp('mailpit')
-    const archive = path.join(tmp, 'mailpit.tar.gz')
-    await downloadFirst([fill(spec.mailpit.url, { version })], archive)
+    const archive = path.join(tmp, win ? 'mailpit.zip' : 'mailpit.tar.gz')
+    await downloadFirst([fill(win ? spec.mailpit.win32.url : spec.mailpit.url, { version })], archive)
     const out = path.join(tmp, 'out')
     await untar(archive, out)
-    await chmod(path.join(out, 'mailpit'), 0o755)
+    await makeExecutable(path.join(out, 'mailpit'))
     await install(out, dir)
     await rm(tmp, { recursive: true, force: true })
     manifest.mailpit = version
@@ -273,6 +299,27 @@ const components = {
     await install(out, dir)
     await rm(tmp, { recursive: true, force: true })
     manifest.adminer = version
+  },
+
+  // Windows only: PHP's OpenSSL and curl need a CA bundle there (macOS has /etc/ssl/cert.pem).
+  async cacert() {
+    if (!win) return
+    const { version } = spec.cacert
+    const dir = path.join(vendor, 'cacert')
+    if (upToDate('cacert', version, [path.join(dir, 'cacert.pem')])) {
+      console.log(`  cacert ${version}: up to date`)
+      return
+    }
+    console.log(`  cacert ${version}`)
+    const tmp = await freshTmp('cacert')
+    const out = path.join(tmp, 'out')
+    await mkdir(out)
+    const file = path.join(out, 'cacert.pem')
+    await downloadFirst([fill(spec.cacert.url, { version })], file)
+    await verifySha256(file, `cacert-${version}`)
+    await install(out, dir)
+    await rm(tmp, { recursive: true, force: true })
+    manifest.cacert = version
   },
 }
 

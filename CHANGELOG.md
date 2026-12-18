@@ -6,6 +6,15 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **Windows beta.** WP Dock now builds for Windows 10 and 11 on x64 PCs, as a per-user installer. Sites
+  run on Caddy with real MySQL and PHP (php-cgi with a pool of workers, as Windows has no PHP-FPM), from
+  the official Windows builds of PHP and MySQL. nginx, Apache, Xdebug, moving sites from Local and
+  pulling a live site aren't in the beta yet. A new Windows CI job makes a WordPress site with the app's
+  own code, loads it, checks PHP's extensions, mail and loopback requests, stops it, and builds the
+  installer.
+
 ## [0.3.2] - 2026-12-10
 
 ### Added

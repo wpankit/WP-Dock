@@ -2,6 +2,7 @@ import { useRef, useState, type DragEvent } from 'react'
 import type { AppState, Folder, MenuItemSpec, ServiceName, Site } from '../../../shared/types'
 import type { Run } from '../App'
 import { Logo } from './Logo'
+import { FILE_MANAGER, isWin } from '../platform'
 
 const SERVICE_LABELS: Record<ServiceName, string> = { caddy: 'Router (Caddy)', mailpit: 'Mail (Mailpit)' }
 
@@ -96,7 +97,7 @@ export function Sidebar({
         : { id: 'start', label: 'Start Site', enabled: settled },
       { id: 'open', label: 'Open Site', enabled: settled },
       { id: 'admin', label: 'WP Admin', enabled: status === 'running' },
-      { id: 'finder', label: 'Show in Finder', enabled: status !== 'provisioning' },
+      { id: 'finder', label: `Show in ${FILE_MANAGER}`, enabled: status !== 'provisioning' },
       { type: 'separator' },
       {
         label: 'Move to Folder',
@@ -130,7 +131,7 @@ export function Sidebar({
       case 'admin':
         return run('WP Admin', () => api.openAdmin(site.id))
       case 'finder':
-        return run('Show in Finder', () => api.openFolder(site.id))
+        return run(`Show in ${FILE_MANAGER}`, () => api.openFolder(site.id))
       case 'new-folder':
         return setEditing({ kind: 'new', siteId: site.id })
       case 'blueprint':
@@ -266,9 +267,11 @@ export function Sidebar({
           <button className="btn ghost block" onClick={onImport}>
             Import
           </button>
-          <button className="btn ghost block" onClick={onLocal} title="Copy sites from Local into WP Dock">
-            From Local
-          </button>
+          {!isWin && (
+            <button className="btn ghost block" onClick={onLocal} title="Copy sites from Local into WP Dock">
+              From Local
+            </button>
+          )}
         </div>
         <button className="btn ghost block" onClick={onBlueprints} title="Recipes for setting up new sites">
           Blueprints
@@ -393,7 +396,11 @@ export function Sidebar({
       {update && laterFor !== update.version && (
         <div className="side-note" role="status">
           <strong>WP Dock {update.version} is available</strong>
-          <p>Download it, quit WP Dock, then drag the new app over this one in Applications. Your sites are kept.</p>
+          <p>
+            {isWin
+              ? 'Download the installer, quit WP Dock, then run it. Your sites are kept.'
+              : 'Download it, quit WP Dock, then drag the new app over this one in Applications. Your sites are kept.'}
+          </p>
           <div className="side-row">
             <button className="btn small primary" onClick={() => window.open(update.url)}>
               Download…

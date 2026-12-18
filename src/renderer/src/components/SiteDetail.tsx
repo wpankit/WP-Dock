@@ -19,6 +19,7 @@ import { AiChangesRows } from './AiChanges'
 import { CodeIcon, DashboardIcon, DatabaseIcon, FolderIcon, GlobeIcon, TerminalIcon } from './icons'
 import { PluginsTab, updatesLabel } from './PluginsTab'
 import { wpUpdateFor } from '../../../shared/wp-version'
+import { FILE_MANAGER } from '../platform'
 
 interface Props {
   site: Site
@@ -212,7 +213,7 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
             <FolderIcon />
             Files
           </strong>
-          <span>Show in Finder</span>
+          <span>Show in {FILE_MANAGER}</span>
         </button>
         <button className="action" disabled={!ready} onClick={() => run('Editor', () => api.openEditor(site.id))}>
           <strong>
@@ -709,7 +710,7 @@ function LogsTab({ site, run }: { site: Site; run: Run }) {
           </span>
           {log?.exists && (
             <button className="btn small" onClick={() => run('Reveal', () => window.wpdock.revealPath(log.path))}>
-              Show in Finder
+              Show in {FILE_MANAGER}
             </button>
           )}
         </div>

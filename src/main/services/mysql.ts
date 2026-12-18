@@ -14,6 +14,7 @@ import { createGunzip, createGzip } from 'node:zlib'
 import path from 'node:path'
 import { mysqlBase, mysqlBinDir } from '../catalog'
 import { mysqlPaths } from '../paths'
+import { exe, isWin, notInWindowsBeta } from '../platform'
 import { ManagedProcess, isPortFree, run, runOk, sleep, waitForPort } from '../util/proc'
 
 export const MYSQL_USER = 'root'
@@ -30,6 +31,20 @@ export interface MysqlServerOptions {
   runDir: string
   /** Use a different data folder (while switching versions); the default is mysql/<site>/data. */
   dataDir?: string
+}
+
+/** The statements that make root/root work over TCP (127.0.0.1 and ::1), one per line. */
+function usersSql(pw: string): string {
+  return [
+    `ALTER USER 'root'@'localhost' IDENTIFIED BY '${pw}'`,
+    `CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '${pw}'`,
+    `ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY '${pw}'`,
+    `GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION`,
+    `CREATE USER IF NOT EXISTS 'root'@'::1' IDENTIFIED BY '${pw}'`,
+    `ALTER USER 'root'@'::1' IDENTIFIED BY '${pw}'`,
+    `GRANT ALL PRIVILEGES ON *.* TO 'root'@'::1' WITH GRANT OPTION`,
+    'FLUSH PRIVILEGES',
+  ].join(';\n')
 }
 
 /**
@@ -82,7 +97,7 @@ export class MysqlServer {
   }
 
   bin(tool: string): string {
-    return path.join(mysqlBinDir(this.opts.version), tool)
+    return path.join(mysqlBinDir(this.opts.version), exe(tool))
   }
 
   /** MySQL version a site's data folder was created with (null when there's no data yet). */
@@ -124,16 +139,31 @@ export class MysqlServer {
     this.writeClientCnf()
 
     const firstRun = !existsSync(path.join(this.dataDir, 'mysql'))
+    if (isWin && adoptPassword !== undefined) notInWindowsBeta('Moving a database from another app')
     if (firstRun) {
       mkdirSync(this.dataDir, { recursive: true })
-      await runOk(this.bin('mysqld'), [...this.baseArgs(), '--initialize-insecure', `--log-error=${this.opts.logFile}`])
+      // Windows has no unix socket to add the TCP users over afterwards (and with skip-name-resolve,
+      // root@localhost can't sign in over TCP), so there the server adds them while it initialises.
+      const initFile = path.join(this.paths.root, 'init.sql')
+      if (isWin) writeFileSync(initFile, usersSql(this.password) + ';\n')
+      try {
+        await runOk(this.bin('mysqld'), [
+          ...this.baseArgs(),
+          '--initialize-insecure',
+          `--log-error=${this.opts.logFile}`,
+          ...(isWin ? [`--init-file=${initFile}`] : []),
+        ])
+      } finally {
+        if (isWin) writeFileSync(initFile, '')
+      }
     }
 
     this.proc.start(this.bin('mysqld'), [
       ...this.baseArgs(),
       `--port=${this.opts.port}`,
       '--bind-address=127.0.0.1',
-      `--socket=${this.socket}`,
+      // On Windows --socket names a named pipe, which stays off; everything there goes over TCP.
+      ...(isWin ? [] : [`--socket=${this.socket}`]),
       // 5.7 has no X Protocol server to turn off (and rejects the option).
       ...(isMysql5(this.opts.version) ? [] : ['--mysqlx=OFF']),
       '--skip-name-resolve',
@@ -153,7 +183,7 @@ export class MysqlServer {
     // The first start after an in-place upgrade (older 8.0 data, or 8.0 -> 8.4) can take a while.
     await waitForPort(this.opts.port, 180000, () => this.proc.running)
 
-    if (firstRun) await this.addUsers('')
+    if (firstRun && !isWin) await this.addUsers('')
     else if (adoptPassword !== undefined) await this.addUsers(adoptPassword)
     await this.waitUntilAcceptingQueries()
     writeFileSync(this.versionFile, this.opts.version + '\n')
@@ -161,17 +191,7 @@ export class MysqlServer {
 
   /** Make root/root work over TCP (127.0.0.1 and ::1) as well as over the socket. */
   private async addUsers(currentPassword: string): Promise<void> {
-    const pw = this.password
-    const sql = [
-      `ALTER USER 'root'@'localhost' IDENTIFIED BY '${pw}'`,
-      `CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '${pw}'`,
-      `ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY '${pw}'`,
-      `GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION`,
-      `CREATE USER IF NOT EXISTS 'root'@'::1' IDENTIFIED BY '${pw}'`,
-      `ALTER USER 'root'@'::1' IDENTIFIED BY '${pw}'`,
-      `GRANT ALL PRIVILEGES ON *.* TO 'root'@'::1' WITH GRANT OPTION`,
-      'FLUSH PRIVILEGES',
-    ].join(';\n')
+    const sql = usersSql(this.password)
     const cnf = path.join(this.paths.root, 'adopt.cnf')
     writeFileSync(cnf, `[client]\nuser=root\npassword=${currentPassword}\nsocket=${this.socket}\n`, { mode: 0o600 })
     try {
@@ -192,7 +212,10 @@ export class MysqlServer {
   }
 
   async stop(): Promise<void> {
-    await this.proc.stop(60000)
+    // On Windows a signal would end mysqld at once; mysqladmin asks it to shut down cleanly.
+    await this.proc.stop(60000, () =>
+      runOk(this.bin('mysqladmin'), [`--defaults-extra-file=${this.clientCnf}`, 'shutdown']),
+    )
   }
 
   query(sql: string, database?: string) {

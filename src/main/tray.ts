@@ -1,4 +1,5 @@
-import { Menu, Notification, Tray, nativeImage, shell, type MenuItemConstructorOptions } from 'electron'
+import { Menu, Notification, Tray, nativeImage, nativeTheme, shell, type MenuItemConstructorOptions } from 'electron'
+import { isWin } from './platform'
 import type { SiteManager } from './sites'
 import { trayMenu, trayMenuKey, type TrayAction, type TrayItem } from './tray-menu'
 
@@ -38,11 +39,14 @@ function icon(): Electron.NativeImage {
           if (inside(x, y)) hits++
         }
       }
-      buf[(py * size + px) * 4 + 3] = Math.round((hits / (n * n)) * 255)
+      const i = (py * size + px) * 4
+      // Windows has no template images: draw it white on a dark taskbar, near-black on a light one.
+      if (isWin) buf.fill(nativeTheme.shouldUseDarkColorsForSystemIntegratedUI ? 255 : 32, i, i + 3)
+      buf[i + 3] = Math.round((hits / (n * n)) * 255)
     }
   }
   const img = nativeImage.createFromBitmap(buf, { width: size, height: size, scaleFactor: 2 })
-  img.setTemplateImage(true)
+  if (!isWin) img.setTemplateImage(true)
   return img
 }
 
@@ -65,6 +69,8 @@ export class MenuBar {
   apply(show: boolean): void {
     if (show && !this.tray) {
       this.tray = new Tray(icon())
+      // On Windows a left click opens the menu too (by default only a right click does).
+      if (isWin) this.tray.on('click', () => this.tray?.popUpContextMenu())
       this.key = ''
       this.refresh()
     } else if (!show && this.tray) {

@@ -1,7 +1,10 @@
-# WP Dock packaging: a DMG for Apple Silicon Macs (macOS 14+), for sharing outside the App Store.
+# WP Dock packaging: a DMG for Apple Silicon Macs (macOS 14+), for sharing outside the App Store, and
+# an installer for the Windows x64 beta.
 #
 #   npm run dist            signed with your Developer ID, and notarized when the APPLE_* variables are set
 #   npm run dist:unsigned   ad-hoc signature, for trying a build on this Mac only
+#   npm run dist:win        Windows installer (run on Windows, after npm run fetch-binaries there); unsigned
+#                           unless CSC_LINK / CSC_KEY_PASSWORD name a code-signing certificate
 #
 # Signing (one of):
 #   CSC_NAME="Developer ID Application: Your Name (TEAMID)"   certificate already in your login keychain
@@ -37,6 +40,7 @@ extraResources:
       - '**/*'
       - '!**/.DS_Store'
       - '!**/*.dSYM/**'
+      - '!**/*.pdb'
   - from: resources/THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
   - from: LICENSE
@@ -79,3 +83,18 @@ dmg:
       y: 190
       type: link
       path: /Applications
+
+# Windows beta: a per-user installer (no administrator rights needed) into %LOCALAPPDATA%\Programs.
+win:
+  target:
+    - target: nsis
+      arch: x64
+  icon: build/icon.png
+
+nsis:
+  oneClick: true
+  perMachine: false
+  shortcutName: WP Dock
+  artifactName: WP-Dock-Setup-${version}-x64.${ext}
+  # Sites, databases and settings stay when WP Dock is uninstalled.
+  deleteAppDataOnUninstall: false

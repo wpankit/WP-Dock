@@ -1,8 +1,17 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { PhpLimits } from '../../shared/types'
-import { clientBinDir, phpBin, phpFpmBin, phpZendExtension, xdebugSo } from '../catalog'
+import {
+  clientBinDir,
+  phpBin,
+  phpCgiBin,
+  phpFpmBin,
+  phpWindowsExtensions,
+  phpZendExtension,
+  xdebugSo,
+} from '../catalog'
 import { bin, dataPath, sitePaths } from '../paths'
+import { isWin, withPath } from '../platform'
 import { ManagedProcess, run, runOk, type RunResult } from '../util/proc'
 
 export const DEFAULT_PHP_LIMITS: PhpLimits = {
@@ -40,7 +49,30 @@ export interface PhpIniOptions {
   php: string
   limits: PhpLimits
   sendmailPath: string
+  /** Mailpit's SMTP port: PHP on Windows sends mail over SMTP itself instead of through sendmail. */
+  smtpPort: number
   xdebug: boolean
+}
+
+/** How many PHP workers serve each site on Windows (php-cgi handles one request at a time per worker). */
+const WIN_PHP_WORKERS = 4
+
+/**
+ * The Windows-only part of php.ini: the official builds load most extensions from ext/ as DLLs, read
+ * certificates from the bundled CA file, and send mail by SMTP (sendmail_path is a Unix idea).
+ */
+function windowsIni(o: PhpIniOptions): string {
+  const ext = phpWindowsExtensions(o.php)
+  const cacert = existsSync(bin.cacert()) ? bin.cacert() : null
+  return [
+    `extension_dir = ${q(ext.dir)}`,
+    ...ext.names.map((n) => `extension = ${n}`),
+    'cgi.force_redirect = 0',
+    'SMTP = 127.0.0.1',
+    `smtp_port = ${o.smtpPort}`,
+    'sendmail_from = wordpress@localhost',
+    ...(cacert ? [`openssl.cafile = ${q(cacert)}`, `curl.cainfo = ${q(cacert)}`] : []),
+  ].join('\n')
 }
 
 /**
@@ -93,9 +125,7 @@ log_errors = On
 error_log = ${q(path.join(p.logs, 'php-error.log'))}
 auto_prepend_file = ${q(p.prepend)}
 date.timezone = UTC
-sendmail_path = ${q(o.sendmailPath)}
-openssl.cafile = /etc/ssl/cert.pem
-curl.cainfo = /etc/ssl/cert.pem
+${isWin ? windowsIni(o) : `sendmail_path = ${q(o.sendmailPath)}\nopenssl.cafile = /etc/ssl/cert.pem\ncurl.cainfo = /etc/ssl/cert.pem`}
 realpath_cache_size = 4096K
 
 [opcache]
@@ -131,6 +161,10 @@ decorate_workers_output = no
   )
 }
 
+/**
+ * A site's PHP FastCGI server: PHP-FPM on macOS. On Windows, which has no FPM, it's php-cgi.exe bound to
+ * the same port, starting WIN_PHP_WORKERS workers that share it (PHP restarts any that exit).
+ */
 export class PhpFpm {
   readonly proc: ManagedProcess
 
@@ -139,12 +173,20 @@ export class PhpFpm {
     readonly sitePath: string,
     readonly php: string,
     runDir: string,
+    readonly port: number,
   ) {
     this.proc = new ManagedProcess(`php-fpm-${name}`, runDir, path.join(sitePaths(sitePath).logs, 'php-fpm.out.log'))
   }
 
   start(): void {
     const p = sitePaths(this.sitePath)
+    if (isWin) {
+      this.proc.start(phpCgiBin(this.php), ['-b', `127.0.0.1:${this.port}`, '-c', p.phpIni], {
+        cwd: p.public,
+        env: { ...process.env, PHP_FCGI_CHILDREN: String(WIN_PHP_WORKERS), PHP_FCGI_MAX_REQUESTS: '500' },
+      })
+      return
+    }
     this.proc.start(phpFpmBin(this.php), ['--nodaemonize', '--fpm-config', p.fpmConf, '-c', p.phpIni], {
       cwd: p.public,
     })
@@ -158,8 +200,7 @@ export class PhpFpm {
 /** Environment for WP-CLI and the site shell: the site's MySQL client tools first on PATH. */
 export function toolEnv(mysql?: string): NodeJS.ProcessEnv {
   return {
-    ...process.env,
-    PATH: `${clientBinDir(mysql)}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+    ...withPath(process.env, [clientBinDir(mysql)]),
     WP_CLI_CACHE_DIR: dataPath('cache', 'wp-cli'),
     WP_CLI_DISABLE_AUTO_CHECK_UPDATE: '1',
   }

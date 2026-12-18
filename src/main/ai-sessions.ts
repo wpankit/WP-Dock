@@ -6,7 +6,7 @@ import type { AiChanges, AiSessionInfo, Site } from '../shared/types'
 import { sitePaths } from './paths'
 import { backupsRoot, createCheckpoint, restoreDatabase, writeBackup } from './site-ops'
 import type { SiteManager } from './sites'
-import { run } from './util/proc'
+import { copyPath } from './util/files'
 
 /*
  * AI sessions: what one AI conversation (one MCP connection, e.g. one Claude Code session) changed
@@ -129,8 +129,7 @@ async function cloneTree(root: string, dest: string): Promise<boolean> {
   let ok = true
   await pool(jobs, 8, async (r) => {
     if (!ok) return
-    const res = await run('/bin/cp', ['-cR', path.join(root, r), path.join(dest, r)])
-    if (res.code !== 0) ok = false
+    if (await copyPath(path.join(root, r), path.join(dest, r))) ok = false
   })
   return ok
 }
@@ -315,9 +314,8 @@ export class AiSessions {
             const to = path.join(root, rel)
             await mkdir(path.dirname(to), { recursive: true })
             await rm(to, { force: true })
-            let res = await run('/bin/cp', ['-c', path.join(snap, rel), to])
-            if (res.code !== 0) res = await run('/bin/cp', [path.join(snap, rel), to])
-            if (res.code !== 0) throw new Error(`Couldn't put back ${rel}: ${res.stderr.trim()}`)
+            const err = await copyPath(path.join(snap, rel), to)
+            if (err) throw new Error(`Couldn't put back ${rel}: ${err}`)
           }
           // Folders the session made that are empty now.
           const before = JSON.parse(

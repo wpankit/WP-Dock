@@ -1,5 +1,5 @@
 {
-  "$comment": "Server binaries for WP Dock (macOS arm64). `bundled` versions are fetched into ./vendor by `npm run fetch-binaries` and shipped inside the app; the other versions are downloaded by the app on first use into ~/Library/Application Support/WP Dock/services. PHP 7.4 and MySQL 5.7 are WP Dock's own builds (scripts/build-php74.sh, scripts/build-mysql57.sh), attached to GitHub releases of this repository. `sha256` maps a download (php-<version>[-<kind>], mysql-<version>) to the SHA-256 the app checks it against.",
+  "$comment": "Server binaries for WP Dock (macOS arm64; each `win32` block is the Windows x64 beta's source instead). `bundled` versions are fetched into ./vendor by `npm run fetch-binaries` and shipped inside the app; the other versions are downloaded by the app on first use into ~/Library/Application Support/WP Dock/services. PHP 7.4 and MySQL 5.7 are WP Dock's own builds (scripts/build-php74.sh, scripts/build-mysql57.sh), attached to GitHub releases of this repository. `sha256` maps a download (php-<version>[-<kind>], mysql-<version>) to the SHA-256 the app checks it against.",
   "php": {
     "default": "8.3",
     "bundled": ["8.3"],
@@ -17,6 +17,22 @@
       "7.4": {
         "url": "https://github.com/wpankit/WP-Dock/releases/download/binaries-php-{version}/php-{version}-macos14-arm64.tar.gz",
         "xdebug": true
+      }
+    },
+    "win32": {
+      "$comment": "Windows: the official non-thread-safe x64 builds from windows.php.net (php-cgi.exe serves FastCGI). Every release stays in archives/; the newest is also in releases/.",
+      "urls": [
+        "https://windows.php.net/downloads/releases/archives/php-{version}-nts-Win32-{vs}-x64.zip",
+        "https://windows.php.net/downloads/releases/php-{version}-nts-Win32-{vs}-x64.zip"
+      ],
+      "vs": {
+        "7.4": "vc15",
+        "8.0": "vs16",
+        "8.1": "vs16",
+        "8.2": "vs16",
+        "8.3": "vs16",
+        "8.4": "vs17",
+        "8.5": "vs17"
       }
     }
   },
@@ -68,16 +84,29 @@
       "bin/mysqldumpslow",
       "bin/innochecksum",
       "bin/ibd2sdi"
-    ]
+    ],
+    "win32": {
+      "$comment": "Windows: Oracle's official x64 ZIP archives. {minor} is the version's key above.",
+      "urls": [
+        "https://cdn.mysql.com/Downloads/MySQL-{minor}/mysql-{version}-winx64.zip",
+        "https://cdn.mysql.com/archives/mysql-{minor}/mysql-{version}-winx64.zip"
+      ]
+    }
   },
   "caddy": {
     "version": "2.11.9",
     "url": "https://github.com/caddyserver/caddy/releases/download/v{version}/caddy_{version}_mac_arm64.tar.gz",
-    "checksums": "https://github.com/caddyserver/caddy/releases/download/v{version}/caddy_{version}_checksums.txt"
+    "checksums": "https://github.com/caddyserver/caddy/releases/download/v{version}/caddy_{version}_checksums.txt",
+    "win32": {
+      "url": "https://github.com/caddyserver/caddy/releases/download/v{version}/caddy_{version}_windows_amd64.zip"
+    }
   },
   "mailpit": {
     "version": "1.34.1",
-    "url": "https://github.com/axllent/mailpit/releases/download/v{version}/mailpit-darwin-arm64.tar.gz"
+    "url": "https://github.com/axllent/mailpit/releases/download/v{version}/mailpit-darwin-arm64.tar.gz",
+    "win32": {
+      "url": "https://github.com/axllent/mailpit/releases/download/v{version}/mailpit-windows-amd64.zip"
+    }
   },
   "wpcli": {
     "version": "3.0.1",
@@ -88,8 +117,14 @@
     "version": "6.3.2",
     "url": "https://github.com/vrana/adminer/releases/download/v{version}/adminer-{version}-mysql-en.php"
   },
+  "cacert": {
+    "$comment": "Windows only: Mozilla's CA certificates as curl.se publishes them, for PHP's OpenSSL and curl (macOS has /etc/ssl/cert.pem).",
+    "version": "2026-12-03",
+    "url": "https://curl.se/ca/cacert-{version}.pem"
+  },
   "sha256": {
     "php-7.4.33": "54b903425221e60a0c89980d1954a02536239e1cbd36381c4291bf8cce219160",
-    "mysql-5.7.44": "e0ef41393cc14cd684748b2d83d09a17bcfa9776623803ff502759fbcc085109"
+    "mysql-5.7.44": "e0ef41393cc14cd684748b2d83d09a17bcfa9776623803ff502759fbcc085109",
+    "cacert-2026-12-03": "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12"
   }
 }

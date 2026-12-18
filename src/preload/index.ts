@@ -4,6 +4,7 @@ import type { AppState, WpDockApi } from '../shared/types'
 const invoke = (channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args)
 
 const api: WpDockApi = {
+  platform: process.platform,
   getState: () => invoke('state:get'),
   onState: (cb) => {
     const listener = (_e: unknown, state: AppState) => cb(state)

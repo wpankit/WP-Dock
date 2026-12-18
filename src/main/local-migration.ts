@@ -5,6 +5,7 @@ import type { LocalBatch, LocalSite, WebServer } from '../shared/types'
 import { clientBinDir, nearestMysql, nearestPhp } from './catalog'
 import { configureWpConfig, detectAdmin, importDump, rewriteSiteUrl, wpVersionOf } from './importer'
 import { dataPath, hasApache, hasNginx, mysqlPaths, sitePaths } from './paths'
+import { exe, isWin, notInWindowsBeta } from './platform'
 import { dumpDatabase } from './services/mysql'
 import { cloneDir, type SiteManager } from './sites'
 import { canConnect } from './util/proc'
@@ -76,6 +77,8 @@ function describe(s: LocalSiteRecord) {
 }
 
 export async function listLocalSites(m: SiteManager): Promise<LocalSite[]> {
+  // Local keeps its data elsewhere on Windows, and its MySQL there has no socket to adopt; not in the beta yet.
+  if (isWin) return []
   const statuses = readJson<Record<string, string>>(path.join(localData(), 'site-statuses.json')) ?? {}
   const groupOf = localGroupNames()
   const out: LocalSite[] = []
@@ -108,6 +111,7 @@ export async function listLocalSites(m: SiteManager): Promise<LocalSite[]> {
 }
 
 export function migrateFromLocal(m: SiteManager, localId: string, after?: Promise<unknown>): string {
+  if (isWin) notInWindowsBeta('Moving sites from Local')
   const rec = records().find((s) => s.id === localId)
   if (!rec) throw new Error('That site is no longer in Local')
   if (rec.multiSite) throw new Error('Multisite sites cannot be migrated yet')
@@ -165,7 +169,7 @@ export function migrateFromLocal(m: SiteManager, localId: string, after?: Promis
         writeFileSync(cnf, `[client]\nuser=${localUser}\npassword=${localPassword}\n${where}\n`, { mode: 0o600 })
         try {
           await dumpDatabase(
-            path.join(clientBinDir(site.mysql), 'mysqldump'),
+            path.join(clientBinDir(site.mysql), exe('mysqldump')),
             [`--defaults-file=${cnf}`],
             site.db.name,
             dump,

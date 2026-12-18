@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises'
 import type { ShareState, Site } from '../shared/types'
 import { download, type InstallReporter } from './catalog'
 import { dataPath, shortHash, sitePaths } from './paths'
+import { exe, isWin, tarBin } from './platform'
 import type { SiteManager } from './sites'
 import { ManagedProcess, runOk } from './util/proc'
 import { installShareMuPlugin, removeShareFiles, writeShareFile } from './wp-assets'
@@ -19,7 +20,7 @@ import { installShareMuPlugin, removeShareFiles, writeShareFile } from './wp-ass
 
 const RELEASES = 'https://api.github.com/repos/cloudflare/cloudflared/releases/latest'
 const toolDir = () => dataPath('cloudflared')
-export const cloudflaredBin = () => path.join(toolDir(), 'cloudflared')
+export const cloudflaredBin = () => path.join(toolDir(), exe('cloudflared'))
 export const hasCloudflared = () => existsSync(cloudflaredBin())
 
 let installing: Promise<void> | null = null
@@ -38,10 +39,14 @@ async function installCloudflared(report: InstallReporter): Promise<void> {
     tag_name?: string
     assets?: Array<{ name: string; browser_download_url: string; digest?: string | null }>
   }
-  const name = `cloudflared-darwin-${process.arch === 'arm64' ? 'arm64' : 'amd64'}.tgz`
+  // macOS gets a .tgz; Windows gets the .exe itself.
+  const name = isWin
+    ? 'cloudflared-windows-amd64.exe'
+    : `cloudflared-darwin-${process.arch === 'arm64' ? 'arm64' : 'amd64'}.tgz`
   const asset = release.assets?.find((a) => a.name === name)
   const sha256 = asset?.digest?.match(/^sha256:([0-9a-f]{64})$/)?.[1]
-  if (!asset || !sha256) throw new Error(`cloudflared ${release.tag_name ?? ''} has no checked download for this Mac`)
+  if (!asset || !sha256)
+    throw new Error(`cloudflared ${release.tag_name ?? ''} has no checked download for this computer`)
   if (!asset.browser_download_url.startsWith('https://github.com/cloudflare/cloudflared/releases/download/')) {
     throw new Error('Unexpected cloudflared download address')
   }
@@ -55,8 +60,8 @@ async function installCloudflared(report: InstallReporter): Promise<void> {
     const h = createHash('sha256')
     await pipeline(createReadStream(archive), h)
     if (h.digest('hex') !== sha256) throw new Error(`Checksum mismatch for ${name}; nothing was installed`)
-    await runOk('/usr/bin/tar', ['-xzf', archive, '-C', tmp, 'cloudflared'])
-    const out = path.join(tmp, 'cloudflared')
+    if (!isWin) await runOk(tarBin(), ['-xzf', archive, '-C', tmp, 'cloudflared'])
+    const out = isWin ? archive : path.join(tmp, 'cloudflared')
     if (!existsSync(out)) throw new Error('Unexpected cloudflared archive layout')
     rmSync(toolDir(), { recursive: true, force: true })
     mkdirSync(toolDir(), { recursive: true })

@@ -10,7 +10,7 @@ import { isPlaygroundBlueprint, readPlaygroundBlueprint, runPlaygroundSteps, toP
 import type { PlaygroundRead } from './playground'
 import { cloneDir, type SiteManager } from './sites'
 import type { Task } from './tasks'
-import { run } from './util/proc'
+import { folderSize } from './util/files'
 
 /**
  * Blueprints: recipes for new sites.
@@ -535,11 +535,10 @@ async function saveSnapshot(m: SiteManager, site: Site, bp: Blueprint, task: Tas
     await cloneDir(sitePaths(site.path).public, path.join(tmp, 'files'))
     // WP Dock's login helper is installed fresh on every site it starts.
     rmSync(path.join(tmp, 'files', 'wp-content', 'mu-plugins', 'wpdock-login.php'), { force: true })
-    const du = await run('/usr/bin/du', ['-sk', tmp])
     bp.snapshot = {
       from: site.name,
       wordpress: wpVersionOf(sitePaths(site.path).public) || site.wpVersion,
-      size: (Number(du.stdout.split(/\s+/)[0]) || 0) * 1024,
+      size: await folderSize(tmp),
       admin: { ...site.admin },
     }
     renameSync(tmp, dir)

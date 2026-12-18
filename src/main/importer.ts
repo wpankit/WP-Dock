@@ -15,7 +15,7 @@ import { sitePaths } from './paths'
 import type { MysqlServer } from './services/mysql'
 import { wpCli } from './services/php'
 import type { Task } from './tasks'
-import { runOk } from './util/proc'
+import { unzip } from './util/files'
 import { extractWpress, readWpress, wpressProblem, type WpressPackage } from './wpress'
 
 export function humanSize(b: number): string {
@@ -249,7 +249,7 @@ export async function importSiteFiles({ site, zipPath, sqlPath, newUrl, mysql, t
 
   try {
     task.log(`Unpacking ${path.basename(zipPath)} (${size(zipPath)})…`)
-    await runOk('/usr/bin/ditto', ['-x', '-k', zipPath, staging])
+    await unzip(zipPath, staging)
     rmSync(path.join(staging, '__MACOSX'), { recursive: true, force: true })
 
     const root = findWpRoot(staging)

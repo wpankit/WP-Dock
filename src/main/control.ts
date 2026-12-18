@@ -19,7 +19,8 @@ import os from 'node:os'
 import path from 'node:path'
 import type { LogKind, McpInfo, Site, SiteChanges, WebServer } from '../shared/types'
 import { environment } from './catalog'
-import { dataDir, dataPath, sitePaths } from './paths'
+import { dataDir, dataPath, shortHash, sitePaths, standardDataDir } from './paths'
+import { isWin } from './platform'
 import { wpCli } from './services/php'
 import { compareWpVersions } from '../shared/wp-version'
 import { createBackup, createCheckpoint, listBackups, restoreBackup, updateWordPress } from './site-ops'
@@ -41,10 +42,17 @@ import { SCAFFOLD_KINDS, listAbilities, runAbility, scaffold, type ScaffoldKind 
  * user can connect, and no TCP port is opened, so web pages can never reach it. Every request is logged
  * to logs/mcp.log. AI tools can manage and inspect sites, but they cannot delete them.
  *
+ * Windows has no unix sockets here, so it's a named pipe whose name comes from the data folder (the MCP
+ * server works out the same name). Windows' default pipe permissions let only this user (and administrators) write to it.
+ *
  * Wire format: one JSON line in ({ method, params, client }), one JSON line out ({ ok, result | error }).
  */
 
-export const controlSocket = () => dataPath('run', 'control.sock')
+export const controlSocket = () =>
+  isWin ? `\\\\.\\pipe\\wp-dock-${shortHash(dataDir())}` : dataPath('run', 'control.sock')
+
+/** Where a user pastes a command: Terminal on macOS, PowerShell on Windows. */
+const TERMINAL = isWin ? 'PowerShell' : 'Terminal'
 
 const MAX_TEXT = 60_000
 
@@ -52,7 +60,9 @@ function clip(text: string, max = MAX_TEXT): string {
   return text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters not shown)` : text
 }
 
-const shellQuote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`)
+/** Quote for zsh, or for PowerShell on Windows (where '' is a quote inside single quotes). */
+const shellQuote = (s: string) =>
+  /^[\w@%+=:,./-]+$/.test(s) ? s : isWin ? `'${s.replace(/'/g, "''")}'` : `'${s.replace(/'/g, `'\\''`)}'`
 
 const clamp = (n: unknown, min: number, max: number, fallback: number) => {
   const v = Number(n)
@@ -558,9 +568,10 @@ export class ControlServer {
   async start(): Promise<void> {
     if (this.server) return
     const file = controlSocket()
-    mkdirSync(path.dirname(file), { recursive: true })
+    if (isWin && (await answers(file))) throw new Error('Another copy of WP Dock is already serving AI tools')
+    if (!isWin) mkdirSync(path.dirname(file), { recursive: true })
     // A socket file left behind by a crash would block listen(); remove it unless something answers.
-    if (existsSync(file)) {
+    if (!isWin && existsSync(file)) {
       if (await answers(file)) throw new Error('Another copy of WP Dock is already serving AI tools')
       rmSync(file, { force: true })
     }
@@ -569,7 +580,7 @@ export class ControlServer {
       server.once('error', reject)
       server.listen(file, () => resolve())
     })
-    chmodSync(file, 0o600)
+    if (!isWin) chmodSync(file, 0o600)
     this.server = server
   }
 
@@ -578,7 +589,7 @@ export class ControlServer {
     if (!server) return
     this.server = null
     await new Promise<void>((resolve) => server.close(() => resolve()))
-    rmSync(controlSocket(), { force: true })
+    if (!isWin) rmSync(controlSocket(), { force: true })
   }
 
   private serve(sock: net.Socket) {
@@ -677,7 +688,7 @@ export function mcpLaunch(): { command: string; args: string[]; env: Record<stri
     : path.join(app.getAppPath(), 'out', 'main', 'mcp.js')
   const env: Record<string, string> = { ELECTRON_RUN_AS_NODE: '1' }
   // A development copy with its own data folder (WPDOCK_DATA_DIR) must point the server at it.
-  if (dataDir() !== path.join(app.getPath('appData'), 'WP Dock')) env.WPDOCK_DATA_DIR = dataDir()
+  if (dataDir() !== standardDataDir()) env.WPDOCK_DATA_DIR = dataDir()
   return { command: process.execPath, args: [script], env }
 }
 
@@ -726,7 +737,14 @@ function locationProblem(): string | null {
 
 function claudeDesktopConfigFile(): string {
   const override = !app.isPackaged && process.env.WPDOCK_CLAUDE_DESKTOP_CONFIG
-  return override || path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+  if (override) return override
+  if (isWin)
+    return path.join(
+      process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
+      'Claude',
+      'claude_desktop_config.json',
+    )
+  return path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
 }
 
 type DesktopConfig = { mcpServers?: Record<string, Launch> }
@@ -795,6 +813,8 @@ let loginPath: Promise<string> | null = null
  * usually installed (and the node an npm-installed claude needs).
  */
 function terminalPath(): Promise<string> {
+  // Windows apps get the user's full PATH already.
+  if (isWin) return Promise.resolve(process.env.PATH ?? process.env.Path ?? '')
   loginPath ??= new Promise((resolve) => {
     const shell = process.env.SHELL || '/bin/zsh'
     const marker = '__WPDOCK_PATH__'
@@ -814,10 +834,11 @@ function terminalPath(): Promise<string> {
 async function findClaude(): Promise<{ bin: string; PATH: string } | null> {
   const PATH = await terminalPath()
   const home = os.homedir()
-  const dirs = [path.join(home, '.local', 'bin'), path.join(home, '.claude', 'local'), ...PATH.split(':')]
-  dirs.push('/opt/homebrew/bin', '/usr/local/bin')
+  const dirs = [path.join(home, '.local', 'bin'), path.join(home, '.claude', 'local'), ...PATH.split(path.delimiter)]
+  if (!isWin) dirs.push('/opt/homebrew/bin', '/usr/local/bin')
   for (const dir of dirs) {
-    const bin = path.join(dir, 'claude')
+    // On Windows only the native claude.exe: an npm-installed claude.cmd can't be run without a shell.
+    const bin = path.join(dir, isWin ? 'claude.exe' : 'claude')
     try {
       accessSync(bin, fsConstants.X_OK)
       if (statSync(bin).isFile()) return { bin, PATH }
@@ -865,7 +886,7 @@ export async function connectClaudeCode(): Promise<void> {
     throw new Error(`${tilde(claudeCodeConfigFile())} isn't valid JSON, so WP Dock won't touch it.`)
   if (!before.cli)
     throw new Error(
-      "WP Dock couldn't find the claude command. Install Claude Code, or paste the command shown into Terminal.",
+      `WP Dock couldn't find the claude command. Install Claude Code, or paste the command shown into ${TERMINAL}.`,
     )
   const { bin, PATH } = before.cli
   const env: NodeJS.ProcessEnv = { ...process.env, PATH }
@@ -880,7 +901,7 @@ export async function connectClaudeCode(): Promise<void> {
   await claude(['mcp', 'add-json', SERVER_NAME, JSON.stringify({ type: 'stdio', ...mcpLaunch() }), '--scope', 'user'])
   const after = await claudeCodeState()
   if (after.state !== 'added' || after.brokenFolders.length)
-    throw new Error("Claude Code didn't keep the connection. Paste the command shown into Terminal instead.")
+    throw new Error(`Claude Code didn't keep the connection. Paste the command shown into ${TERMINAL} instead.`)
 }
 
 export async function mcpInfo(control: ControlServer, enabled: boolean): Promise<McpInfo> {

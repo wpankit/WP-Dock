@@ -467,6 +467,8 @@ export interface MenuItemSpec {
 }
 
 export interface WpDockApi {
+  /** The system WP Dock runs on, as Node names it: 'darwin' (macOS) or 'win32' (the Windows beta). */
+  platform: string
   getState(): Promise<AppState>
   onState(cb: (state: AppState) => void): () => void
   /** The menu bar asked to show a site. */

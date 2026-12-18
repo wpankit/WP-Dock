@@ -5,4 +5,5 @@ vendor/
 *.log
 .DS_Store
 build/icon.icns
+build/icon.png
 build/icon.iconset/

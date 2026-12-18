@@ -62,7 +62,8 @@ import { Task, TaskList } from './tasks'
 import { AiSessions } from './ai-sessions'
 import { AppUpdates } from './app-update'
 import { ShareManager } from './share'
-import { findFreePort, isPortFree, reapOrphans, run, waitForPort, type ManagedProcess } from './util/proc'
+import { findFreePort, isPortFree, reapOrphans, waitForPort, type ManagedProcess } from './util/proc'
+import { copyPath } from './util/files'
 import { installMuPlugin } from './wp-assets'
 import { isWpress } from './wpress'
 
@@ -101,11 +102,8 @@ export interface SiteEnv {
 /** Copy a folder, as an instant APFS clone when possible. Never modifies the source. */
 export async function cloneDir(from: string, to: string): Promise<void> {
   mkdirSync(path.dirname(to), { recursive: true })
-  const res = await run('/bin/cp', ['-cR', from, to])
-  if (res.code === 0) return
-  rmSync(to, { recursive: true, force: true })
-  const plain = await run('/bin/cp', ['-R', from, to])
-  if (plain.code !== 0) throw new Error(`Copy failed: ${(plain.stderr || res.stderr).trim().split('\n').pop()}`)
+  const err = await copyPath(from, to)
+  if (err) throw new Error(`Copy failed: ${err}`)
 }
 
 export class SiteManager {
@@ -498,6 +496,7 @@ export class SiteManager {
       php: site.php,
       limits: site.phpLimits,
       sendmailPath: this.mailpit.sendmailPath(),
+      smtpPort: this.mailpit.smtpPort,
       xdebug: site.xdebug,
     })
     writeFpmConf(site.path, site.ports.fpm)
@@ -530,7 +529,7 @@ export class SiteManager {
       installMuPlugin(site.path)
 
       const procs = this.procsFor(id)
-      const fpm = new PhpFpm(id, site.path, site.php, this.runDir)
+      const fpm = new PhpFpm(id, site.path, site.php, this.runDir, site.ports.fpm)
       this.watch(id, 'fpm', fpm.proc, 'PHP-FPM', path.join(p.logs, 'php-fpm.log'))
       procs.fpm = fpm
       fpm.start()
@@ -1172,11 +1171,12 @@ export class SiteManager {
         php,
         limits: { ...DEFAULT_PHP_LIMITS },
         sendmailPath: this.mailpit.sendmailPath(),
+        smtpPort: this.mailpit.smtpPort,
         xdebug: false,
       })
       writeFpmConf(toolsPath, port)
       writeFileSync(path.join(p.public, 'index.php'), adminerIndexPhp(bin.adminer(), MYSQL_USER, MYSQL_PASSWORD))
-      const fpm = new PhpFpm('adminer', toolsPath, php, this.runDir)
+      const fpm = new PhpFpm('adminer', toolsPath, php, this.runDir, port)
       fpm.start()
       await waitForPort(port, 10000, () => fpm.proc.running)
       this.toolsFpm = fpm

@@ -3,6 +3,7 @@ import { ALTERNATE_WEB_PORTS, STANDARD_WEB_PORTS, webPortsMode, webPortsProblem 
 import type { AppState, McpInfo, WebPortsMode } from '../../../shared/types'
 import { CopyButton, Modal, Toggle, errMsg } from './common'
 import { ago } from './PluginsTab'
+import { MENU_BAR, TERMINAL, THIS_COMPUTER, isWin } from '../platform'
 
 const OPTIONS: Array<{ mode: WebPortsMode; title: string; detail: string }> = [
   {
@@ -134,15 +135,15 @@ export function SettingsDialog({ state, onClose }: { state: AppState; onClose():
 }
 
 const DESKTOP_STATUS: Record<McpInfo['claudeDesktop'], string> = {
-  'not-installed': 'Claude Desktop isn’t installed on this Mac.',
+  'not-installed': `Claude Desktop isn’t installed on ${THIS_COMPUTER}.`,
   'not-added': 'Not connected yet.',
-  added: 'Connected. If Claude was open, quit it (⌘Q) and open it again.',
+  added: `Connected. If Claude was open, quit it${isWin ? '' : ' (⌘Q)'} and open it again.`,
   outdated: 'Set up, but pointing at another copy of WP Dock. Update it.',
   unreadable: 'Its settings file isn’t valid JSON, so WP Dock won’t touch it.',
 }
 
 const CODE_STATUS: Record<McpInfo['claudeCode']['state'], string> = {
-  'not-installed': 'Claude Code isn’t installed on this Mac (see claude.com/claude-code).',
+  'not-installed': `Claude Code isn’t installed on ${THIS_COMPUTER} (see claude.com/claude-code).`,
   'not-added': 'Not connected yet.',
   added: 'Connected in every folder. Start a new Claude Code session to use it.',
   outdated: 'Set up, but pointing at another copy of WP Dock or somewhere else. Update it.',
@@ -167,7 +168,7 @@ function CopyTextButton({ value, label }: { value: string; label: string }) {
   )
 }
 
-/** Settings → Menu bar: WP Dock's icon in the macOS menu bar, and whether closing the window quits. */
+/** Settings → Menu bar: WP Dock's icon in the macOS menu bar (Windows notification area), and whether closing the window quits. */
 function MenuBarSettings({ state }: { state: AppState }) {
   const { menuBar, keepRunningInMenuBar } = state.settings
   const [error, setError] = useState<string | null>(null)
@@ -179,23 +180,23 @@ function MenuBarSettings({ state }: { state: AppState }) {
     <section className="ai-tools">
       <div className="ai-head">
         <div>
-          <strong>Menu bar</strong>
-          <small>Start and stop sites, and open them or WP Admin, from WP Dock’s icon in the menu bar.</small>
+          <strong>{isWin ? 'Notification area' : 'Menu bar'}</strong>
+          <small>Start and stop sites, and open them or WP Admin, from WP Dock’s icon in the {MENU_BAR}.</small>
         </div>
-        <Toggle checked={menuBar} label="Show in menu bar" onChange={(on) => save(on, keepRunningInMenuBar)} />
+        <Toggle checked={menuBar} label={`Show in ${MENU_BAR}`} onChange={(on) => save(on, keepRunningInMenuBar)} />
       </div>
       {menuBar && (
         <div className="ai-head">
           <div>
             <strong>Keep running when the window is closed</strong>
             <small>
-              Closing the window leaves WP Dock and your running sites in the menu bar. Quit from the menu bar icon or
-              with ⌘Q.
+              Closing the window leaves WP Dock and your running sites in the {MENU_BAR}. Quit from its icon there
+              {isWin ? ' or with File → Quit.' : ' or with ⌘Q.'}
             </small>
           </div>
           <Toggle
             checked={keepRunningInMenuBar}
-            label="Keep running in the menu bar"
+            label={`Keep running in the ${MENU_BAR}`}
             onChange={(on) => save(true, on)}
           />
         </div>
@@ -338,7 +339,9 @@ function AiTools() {
             <div className="ai-row">
               <div>
                 <strong>Claude Code</strong>
-                <small>For Claude Code in Terminal and the Code tab in the Claude app. {CODE_STATUS[code.state]}</small>
+                <small>
+                  For Claude Code in {TERMINAL} and the Code tab in the Claude app. {CODE_STATUS[code.state]}
+                </small>
               </div>
               {codeButton && (
                 <button
@@ -353,8 +356,8 @@ function AiTools() {
             </div>
             {!code.cli && code.state !== 'not-installed' && code.state !== 'added' && (
               <small>
-                WP Dock can’t find the claude command, so it can’t connect it for you. Install Claude Code for Terminal
-                (claude.com/claude-code) and open Settings again, or paste the command below into Terminal.
+                WP Dock can’t find the claude command, so it can’t connect it for you. Install Claude Code
+                (claude.com/claude-code) and open Settings again, or paste the command below into {TERMINAL}.
               </small>
             )}
             {codeNeedsFix && (
@@ -364,13 +367,15 @@ function AiTools() {
                 for every folder.{' '}
                 {codeButton
                   ? `${codeLabel} removes it.`
-                  : 'To remove it, go to that folder in Terminal and run: claude mcp remove wp-dock --scope local'}
+                  : `To remove it, go to that folder in ${TERMINAL} and run: claude mcp remove wp-dock --scope local`}
               </div>
             )}
             {code.state !== 'not-installed' && code.state !== 'added' && (
               <>
                 <small>
-                  {code.cli ? 'Or paste this into Terminal as one line:' : 'Paste this into Terminal as one line:'}
+                  {code.cli
+                    ? `Or paste this into ${TERMINAL} as one line:`
+                    : `Paste this into ${TERMINAL} as one line:`}
                 </small>
                 <div className="command-box">
                   <code>{info.claudeCodeCommand}</code>

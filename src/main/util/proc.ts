@@ -3,6 +3,7 @@ import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rm
 import net from 'node:net'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { isWin, killTree, windowsProcesses } from '../platform'
 
 const execFileP = promisify(execFile)
 
@@ -22,7 +23,11 @@ export function run(
 ): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const { onLine, input, ...spawnOpts } = opts
-    const child = spawn(cmd, args, { ...spawnOpts, stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
+    const child = spawn(cmd, args, {
+      windowsHide: true,
+      ...spawnOpts,
+      stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+    })
     let stdout = ''
     let stderr = ''
     const lineSplitter = () => {
@@ -56,9 +61,19 @@ export function run(
   })
 }
 
+/** Windows' "a DLL is missing" exit status (0xC0000135), as Node reports it. */
+const WIN_DLL_NOT_FOUND = [0xc0000135, 0xc0000135 - 2 ** 32]
+
 /** Like run() but rejects with the command's stderr when it exits non-zero. */
 export async function runOk(cmd: string, args: string[], opts: Parameters<typeof run>[2] = {}): Promise<RunResult> {
   const res = await run(cmd, args, opts)
+  if (isWin && WIN_DLL_NOT_FOUND.includes(res.code)) {
+    // The official PHP and MySQL builds for Windows need Microsoft's C++ runtime, which most PCs have.
+    throw new Error(
+      `${path.basename(cmd)} couldn't start because the Microsoft Visual C++ Redistributable (x64) isn't installed. ` +
+        'Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe, then try again.',
+    )
+  }
   if (res.code !== 0) {
     const msg = (res.stderr || res.stdout).trim().split('\n').slice(-8).join('\n')
     throw new Error(msg || `${path.basename(cmd)} exited with code ${res.code}`)
@@ -138,7 +153,14 @@ export class ManagedProcess {
     log.write(`\n--- ${new Date().toISOString()} starting ${path.basename(cmd)} ${args.join(' ')}\n`)
     // detached: the child leads its own process group, so stopping it can also reach the workers it
     // forks (nginx, httpd and php-fpm keep serving on the port if only their master is killed).
-    const child = spawn(cmd, args, { ...opts, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    // Windows has no process groups (detached there means a console window of its own); php-cgi puts
+    // its workers in a job object that ends with it, and stop() ends the whole tree.
+    const child = spawn(cmd, args, {
+      ...opts,
+      detached: !isWin,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
     child.stdout?.pipe(log, { end: false })
     child.stderr?.pipe(log, { end: false })
     this.child = child
@@ -146,7 +168,7 @@ export class ManagedProcess {
     if (child.pid) writeFileSync(pidFile, JSON.stringify({ pid: child.pid, cmd }))
     child.on('exit', (code) => {
       // However the leader went (stopped, crashed, killed from outside), take its workers with it.
-      if (child.pid) killGroup(child.pid, 'SIGKILL')
+      if (child.pid && !isWin) killGroup(child.pid, 'SIGKILL')
       log.write(`--- exited with ${code ?? child.signalCode}\n`)
       log.end()
       if (this.child === child) this.child = null
@@ -161,11 +183,24 @@ export class ManagedProcess {
    * Ask the leader to shut down (SIGTERM: a graceful stop for mysqld, Caddy and Mailpit, a fast one for
    * nginx, httpd and php-fpm, whose masters then stop their own workers). If it has not exited by the
    * timeout the whole group is killed. Either way the 'exit' handler sweeps up any worker left behind.
+   *
+   * Windows has no SIGTERM (a signal there ends the process at once), so `graceful` is how a server is
+   * asked to stop there (mysqld through mysqladmin); without it, or if it doesn't work in time, the
+   * process tree is ended.
    */
-  async stop(timeoutMs = 10000): Promise<void> {
+  async stop(timeoutMs = 10000, graceful?: () => Promise<unknown>): Promise<void> {
     const child = this.child
     if (!child || !this.running) return
     const exited = new Promise<void>((r) => child.once('exit', () => r()))
+    if (isWin) {
+      if (graceful) await graceful().catch(() => {})
+      const wait = graceful ? timeoutMs : 0
+      if ((await Promise.race([exited.then(() => 'ok'), sleep(wait).then(() => 'timeout')])) === 'timeout') {
+        if (child.pid) await killTree(child.pid)
+        await Promise.race([exited, sleep(5000)])
+      }
+      return
+    }
     child.kill('SIGTERM')
     const timer = sleep(timeoutMs).then(() => 'timeout')
     if ((await Promise.race([exited.then(() => 'ok'), timer])) === 'timeout') {
@@ -219,6 +254,7 @@ function alive(pid: number): boolean {
  */
 export async function reapOrphans(runDir: string, markers: string[]): Promise<void> {
   if (!existsSync(runDir)) return
+  if (isWin) return reapWindowsOrphans(runDir, markers)
   for (const f of readdirSync(runDir).filter((n) => n.endsWith('.pid'))) {
     const file = path.join(runDir, f)
     try {
@@ -245,4 +281,22 @@ export async function reapOrphans(runDir: string, markers: string[]): Promise<vo
   // outright leaves its file behind. Nothing of ours is running at this point, so they can all go.
   for (const f of readdirSync(runDir).filter((n) => /\.(nginx|httpd)-pid$/.test(n)))
     rmSync(path.join(runDir, f), { force: true })
+}
+
+/** reapOrphans on Windows: the same marker check, against the command lines Windows reports. */
+async function reapWindowsOrphans(runDir: string, markers: string[]): Promise<void> {
+  const files = readdirSync(runDir).filter((n) => n.endsWith('.pid'))
+  if (!files.length) return
+  const procs = await windowsProcesses()
+  for (const f of files) {
+    const file = path.join(runDir, f)
+    try {
+      const { pid } = JSON.parse(readFileSync(file, 'utf8')) as { pid: number }
+      const me = procs.find((p) => p.pid === pid)
+      if (me && markers.some((m) => me.command.toLowerCase().includes(m.toLowerCase()))) await killTree(pid)
+    } catch {
+      /* stale or unreadable pid file */
+    }
+    rmSync(file, { force: true })
+  }
 }

@@ -46,6 +46,22 @@ add_action( 'init', function () {
 	wp_safe_redirect( admin_url() );
 	exit;
 }, 1 );
+
+// Windows doesn't resolve *.localhost names (macOS does), so requests WordPress makes to a WP Dock
+// address (cron, Site Health, the theme and plugin editors' checks) are sent to this computer directly.
+if ( 'Windows' === PHP_OS_FAMILY && defined( 'CURLOPT_RESOLVE' ) ) {
+	add_action( 'http_api_curl', function ( $handle, $args, $url ) {
+		$host = (string) wp_parse_url( $url, PHP_URL_HOST );
+		if ( '.localhost' !== substr( $host, -10 ) ) {
+			return;
+		}
+		$port = wp_parse_url( $url, PHP_URL_PORT );
+		if ( ! $port ) {
+			$port = 'https' === wp_parse_url( $url, PHP_URL_SCHEME ) ? 443 : 80;
+		}
+		curl_setopt( $handle, CURLOPT_RESOLVE, array( $host . ':' . $port . ':127.0.0.1' ) );
+	}, 10, 3 );
+}
 `
 
 export function installMuPlugin(sitePath: string): void {

@@ -6,6 +6,7 @@ import type { LiveConnection, LiveInfo, PullNewSiteInput, PullOptions } from '..
 import { nearestMysql, nearestPhp } from './catalog'
 import { configureWpConfig, finishImport, humanSize, importDump, tablePrefix, wpVersionOf } from './importer'
 import { dataPath, sitePaths } from './paths'
+import { isWin, notInWindowsBeta } from './platform'
 import { wpCli } from './services/php'
 import { writeBackup } from './site-ops'
 import type { SiteManager } from './sites'
@@ -44,6 +45,8 @@ export const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
 /** Check what the user typed, and return it trimmed. */
 export function checkConnection(c: LiveConnection): LiveConnection {
+  // It drives ssh, rsync and tar the Unix way; Windows needs its own version of that.
+  if (isWin) notInWindowsBeta('Pulling a site from a live server')
   const ssh = (c.ssh ?? '').trim()
   const remotePath = (c.path ?? '').trim().replace(/\/+$/, '') || '/'
   const identityFile = c.identityFile?.trim() || undefined

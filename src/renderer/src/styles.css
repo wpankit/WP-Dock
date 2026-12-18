@@ -95,6 +95,19 @@ pre {
   -webkit-app-region: no-drag;
 }
 
+/* Windows keeps its own title bar: the sidebar is no drag handle there and needs no room for window buttons. */
+.platform-win32 .sidebar {
+  -webkit-app-region: no-drag;
+}
+
+.platform-win32 .drag {
+  display: none;
+}
+
+.platform-win32 .brand {
+  padding-top: 18px;
+}
+
 .brand {
   display: flex;
   align-items: center;

@@ -7,7 +7,7 @@ import { dataPath, sitePaths } from './paths'
 import { wpCli } from './services/php'
 import { cloneDir, type SiteManager } from './sites'
 import type { Task } from './tasks'
-import { run, runOk } from './util/proc'
+import { folderSize, zipFolder } from './util/files'
 
 /** Folder of one site's backups: ~/Library/Application Support/WP Dock/backups/<site>/<backup-id>/ */
 export const backupsRoot = (id: string) => dataPath('backups', id)
@@ -17,11 +17,6 @@ const stamp = () =>
     .toISOString()
     .replace(/[:.]/g, '-')
     .replace(/-\d{3}Z$/, 'Z')
-
-async function folderSize(dir: string): Promise<number> {
-  const res = await run('/usr/bin/du', ['-sk', dir])
-  return (Number(res.stdout.split(/\s+/)[0]) || 0) * 1024
-}
 
 /**
  * Export a site as one portable .zip: `public/` (the WordPress files), `database.sql` and
@@ -59,7 +54,7 @@ export function exportSite(m: SiteManager, id: string, dest: string): Promise<vo
         )
         task.log('Compressing…')
         rmSync(dest, { force: true })
-        await runOk('/usr/bin/ditto', ['-c', '-k', '--norsrc', '--noextattr', staging, dest])
+        await zipFolder(staging, dest)
         task.log(`Saved ${path.basename(dest)} (${humanSize(statSync(dest).size)})`)
       } finally {
         rmSync(staging, { recursive: true, force: true })

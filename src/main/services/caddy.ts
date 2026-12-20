@@ -3,12 +3,14 @@ import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { promisify } from 'node:util'
 import { bin, dataPath } from '../paths'
+import { isWin, windowsPortListeners } from '../platform'
 import { ManagedProcess, canConnect, findFreePort, isPortFree, sleep, waitForPort } from '../util/proc'
 
 const execFileP = promisify(execFile)
 
-/** Names of the processes listening on a TCP port, as far as lsof can see them. */
+/** Names of the processes listening on a TCP port, as far as lsof (netstat on Windows) can see them. */
 async function listeners(port: number): Promise<string[]> {
+  if (isWin) return windowsPortListeners(port)
   const { stdout } = await execFileP('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fc']).catch(() => ({
     stdout: '',
   }))
@@ -82,10 +84,19 @@ export class CaddyService {
   private skeleton() {
     // macOS lets an ordinary app open ports below 1024 only on all interfaces, not on 127.0.0.1
     // alone. On those ports the first route below turns away anything that isn't from this Mac.
-    const listen = (port: number) => (port < 1024 ? [`:${port}`] : [`127.0.0.1:${port}`, `[::1]:${port}`])
+    // Windows lets any user bind loopback on low ports, and listening on every interface there would
+    // bring up a firewall prompt, so it always uses loopback.
+    const listen = (port: number) => (port < 1024 && !isWin ? [`:${port}`] : [`127.0.0.1:${port}`, `[::1]:${port}`])
     const thisMacOnly = {
       match: [{ not: [{ remote_ip: { ranges: ['127.0.0.0/8', '::1/128'] } }] }],
-      handle: [{ handler: 'static_response', status_code: 403, body: 'WP Dock only serves this Mac.', close: true }],
+      handle: [
+        {
+          handler: 'static_response',
+          status_code: 403,
+          body: `WP Dock only serves this ${isWin ? 'PC' : 'Mac'}.`,
+          close: true,
+        },
+      ],
       terminal: true,
     }
     const notRunning = {

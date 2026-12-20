@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # A release tag builds the Windows installer from exactly the tagged commit (see docs/DEVELOPMENT.md).
+    tags: ['v*']
   pull_request:
 
 permissions:
@@ -40,3 +42,64 @@ jobs:
 
       - name: Check shell script syntax
         run: for f in scripts/*.sh; do bash -n "$f"; done
+
+  windows:
+    name: Windows beta (smoke test and installer)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Fetch the Windows binaries
+        run: npm run fetch-binaries
+
+      # WPDOCK_SMOKE_TEST=1 runs src/main/smoke-test.ts instead of the app window: make a WordPress
+      # site, load it through the router, check PHP's extensions, mail and loopback requests, stop it.
+      - name: Smoke test
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'wpdock-data'
+          $sites = Join-Path $env:RUNNER_TEMP 'wpdock-sites'
+          New-Item -ItemType Directory -Force -Path $data, $sites | Out-Null
+          @{ sitesRoot = $sites; ports = @{ http = 8880; https = 8443 } } |
+            ConvertTo-Json | Set-Content -Path (Join-Path $data 'settings.json') -Encoding utf8NoBOM
+          $env:WPDOCK_DATA_DIR = $data
+          $env:WPDOCK_SMOKE_TEST = '1'
+          npx electron .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Keep the smoke test's logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-smoke-logs
+          path: |
+            ${{ runner.temp }}/wpdock-data/logs/
+            ${{ runner.temp }}/wpdock-data/mysql/*/*.log
+            ${{ runner.temp }}/wpdock-sites/*/logs/
+          if-no-files-found: ignore
+
+      - name: Build the installer (unsigned)
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: WP-Dock-Windows-x64
+          path: dist/*.exe
+          retention-days: 14

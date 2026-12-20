@@ -15,12 +15,14 @@ import { pipeline } from 'node:stream/promises'
 import spec from '../../scripts/binaries.json'
 import type { Environment, VersionOption, WebServer } from '../shared/types'
 import { bin, dataPath, hasApache, hasNginx, vendorDir } from './paths'
+import { exe, isWin, tarBin } from './platform'
 import { runOk } from './util/proc'
 
 /**
  * Versioned runtimes. Bundled versions ship in vendor/<kind>/<minor>; the rest are downloaded on first
  * use into ~/Library/Application Support/WP Dock/services/<kind>/<minor>, from the same pinned URLs
- * `npm run fetch-binaries` uses (scripts/binaries.json).
+ * `npm run fetch-binaries` uses (scripts/binaries.json). On Windows they are the official builds named in
+ * each `win32` block there: PHP from windows.php.net (php-cgi.exe instead of php-fpm), MySQL from Oracle.
  */
 export type RuntimeKind = 'php' | 'mysql'
 
@@ -31,7 +33,10 @@ export const DEFAULT_PHP = spec.php.default
 export const DEFAULT_MYSQL = spec.mysql.default
 
 const LABEL: Record<RuntimeKind, string> = { php: 'PHP', mysql: 'MySQL' }
-const MARKER: Record<RuntimeKind, string> = { php: 'php-fpm', mysql: path.join('bin', 'mysqld') }
+const MARKER: Record<RuntimeKind, string> = {
+  php: isWin ? 'php-cgi.exe' : 'php-fpm',
+  mysql: path.join('bin', exe('mysqld')),
+}
 const sha256s = (spec as { sha256?: Record<string, string> }).sha256 ?? {}
 
 /**
@@ -42,7 +47,16 @@ interface PhpBuild {
   url: string
   xdebug?: boolean
 }
-const phpBuilds = (spec.php as { builds?: Record<string, PhpBuild> }).builds ?? {}
+const phpBuilds: Record<string, PhpBuild> = isWin
+  ? {}
+  : ((spec.php as { builds?: Record<string, PhpBuild> }).builds ?? {})
+
+interface WinPhp {
+  urls: string[]
+  vs: Record<string, string>
+}
+const winPhp = (spec.php as { win32?: WinPhp }).win32
+const winMysqlUrls = (spec.mysql as { win32?: { urls: string[] } }).win32?.urls ?? []
 
 export function fullVersion(kind: RuntimeKind, minor: string): string {
   if (kind === 'php') return (spec.php.versions as Record<string, string>)[minor] ?? minor
@@ -65,17 +79,52 @@ function requireDir(kind: RuntimeKind, minor: string): string {
   return dir
 }
 
-export const phpBin = (minor: string) => path.join(requireDir('php', minor), 'php')
+export const phpBin = (minor: string) => path.join(requireDir('php', minor), exe('php'))
 export const phpFpmBin = (minor: string) => path.join(requireDir('php', minor), 'php-fpm')
+/** Windows has no PHP-FPM: php-cgi.exe serves FastCGI there, with its own pool of workers. */
+export const phpCgiBin = (minor: string) => path.join(requireDir('php', minor), 'php-cgi.exe')
 
 /**
  * A zend_extension shipped next to the PHP binaries (PHP 7.4's opcache.so and xdebug.so). The 8.x static
- * builds have OPcache compiled in and take Xdebug from vendor/xdebug instead.
+ * builds have OPcache compiled in and take Xdebug from vendor/xdebug instead. On Windows it's a DLL in ext/.
  */
 export function phpZendExtension(minor: string, name: 'opcache' | 'xdebug'): string | null {
   const dir = installDir('php', minor)
-  const so = dir ? path.join(dir, `${name}.so`) : null
+  const so = dir ? (isWin ? path.join(dir, 'ext', `php_${name}.dll`) : path.join(dir, `${name}.so`)) : null
   return so && existsSync(so) ? so : null
+}
+
+/**
+ * The extensions WordPress and its plugins expect, in load order (exif after mbstring). The Windows builds
+ * ship them as DLLs in ext/ that php.ini has to load; the macOS static builds have them compiled in.
+ */
+const WIN_EXTENSIONS = [
+  'bz2',
+  'curl',
+  'fileinfo',
+  'gd',
+  'gd2',
+  'gettext',
+  'gmp',
+  'intl',
+  'mbstring',
+  'exif',
+  'mysqli',
+  'openssl',
+  'pdo_mysql',
+  'pdo_sqlite',
+  'sqlite3',
+  'soap',
+  'sockets',
+  'sodium',
+  'xsl',
+  'zip',
+]
+
+/** Windows: the ext/ folder and the extensions in it to load (those this PHP version has). */
+export function phpWindowsExtensions(minor: string): { dir: string; names: string[] } {
+  const dir = path.join(requireDir('php', minor), 'ext')
+  return { dir, names: WIN_EXTENSIONS.filter((n) => existsSync(path.join(dir, `php_${n}.dll`))) }
 }
 
 /** Xdebug for a PHP version: the one in its download, else the one built into vendor/xdebug. */
@@ -204,19 +253,32 @@ async function installPhp(minor: string, report: InstallReporter): Promise<void>
   mkdirSync(out, { recursive: true })
   try {
     const own = phpBuilds[minor]
-    if (own) {
+    if (isWin) {
+      if (!winPhp) throw new Error('No Windows PHP downloads are listed')
+      const archive = path.join(tmp, 'php.zip')
+      const vars = { version, vs: winPhp.vs[minor] ?? '' }
+      await downloadFirst(
+        winPhp.urls.map((u) => fill(u, vars)),
+        archive,
+        `php-${version}-win32`,
+        report,
+      )
+      report.log('Unpacking…')
+      await runOk(tarBin(), ['-xf', archive, '-C', out])
+      rmSync(archive, { force: true })
+    } else if (own) {
       // WP Dock's own build: one flat archive (php, php-fpm, opcache.so, xdebug.so).
       const archive = path.join(tmp, 'php.tar.gz')
       await downloadFirst([fill(own.url, { version })], archive, `php-${version}`, report)
-      await runOk('/usr/bin/tar', ['-xzf', archive, '-C', out])
+      await runOk(tarBin(), ['-xzf', archive, '-C', out])
     } else {
       for (const kind of ['cli', 'fpm']) {
         const archive = path.join(tmp, `${kind}.tar.gz`)
         await downloadFirst([fill(spec.php.url, { version, kind })], archive, `php-${version}-${kind}`, report)
-        await runOk('/usr/bin/tar', ['-xzf', archive, '-C', out])
+        await runOk(tarBin(), ['-xzf', archive, '-C', out])
       }
     }
-    for (const b of ['php', 'php-fpm']) chmodSync(path.join(out, b), 0o755)
+    if (!isWin) for (const b of ['php', 'php-fpm']) chmodSync(path.join(out, b), 0o755)
     const dest = dataPath('services', 'php', minor)
     rmSync(dest, { recursive: true, force: true })
     mkdirSync(path.dirname(dest), { recursive: true })
@@ -235,11 +297,11 @@ async function installMysql(minor: string, report: InstallReporter): Promise<voi
   const out = path.join(tmp, 'out')
   mkdirSync(out, { recursive: true })
   try {
-    const archive = path.join(tmp, 'mysql.tar.gz')
-    const urls = entry.urls.map((u) => fill(u, { version: entry.version }))
-    await downloadFirst(urls, archive, `mysql-${entry.version}`, report)
+    const archive = path.join(tmp, isWin ? 'mysql.zip' : 'mysql.tar.gz')
+    const urls = (isWin ? winMysqlUrls : entry.urls).map((u) => fill(u, { version: entry.version, minor }))
+    await downloadFirst(urls, archive, `mysql-${entry.version}${isWin ? '-win32' : ''}`, report)
     report.log('Unpacking…')
-    await runOk('/usr/bin/tar', ['-xzf', archive, '-C', out])
+    await runOk(tarBin(), [isWin ? '-xf' : '-xzf', archive, '-C', out])
     rmSync(archive, { force: true })
     const top = readdirSync(out).find((n) => n.startsWith('mysql-'))
     if (!top) throw new Error('Unexpected MySQL archive layout')

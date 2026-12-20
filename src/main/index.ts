@@ -8,6 +8,7 @@ import {
   type MenuItemConstructorOptions,
   type MessageBoxOptions,
 } from 'electron'
+import { execFile } from 'node:child_process'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -40,7 +41,9 @@ import { AutoBackups } from './auto-backups'
 import { addToClaudeDesktop, connectClaudeCode, ControlServer, mcpInfo } from './control'
 import { checkUpdatesLater, listExtensions, setExtensionActive, updateExtensions } from './extensions'
 import { isCaTrusted, trustCa } from './https'
-import { dataDir } from './paths'
+import { dataDir, standardDataDir } from './paths'
+import { isMac, isWin } from './platform'
+import { runSmokeTest } from './smoke-test'
 import { listLocalSites, migrateFromLocal, migrateManyFromLocal } from './local-migration'
 import {
   cloneSite,
@@ -67,6 +70,11 @@ const REPO_URL = 'https://github.com/wpankit/WP-Dock'
 
 // Development only: run a second, separate copy (its own sites, settings and ports) next to an installed one.
 if (!app.isPackaged && process.env.WPDOCK_DATA_DIR) app.setPath('userData', path.resolve(process.env.WPDOCK_DATA_DIR))
+else if (isWin) app.setPath('userData', standardDataDir())
+/** A development run that only does the end-to-end check in smoke-test.ts, with no window. */
+const smokeTest = !app.isPackaged && process.env.WPDOCK_SMOKE_TEST === '1'
+/** What the system calls the place deleted files go. */
+const TRASH = isWin ? 'Recycle Bin' : 'Trash'
 if (!app.requestSingleInstanceLock()) app.exit(0)
 // Keep Chromium's caches out of the way of WP Dock's own data (sites.json, mysql/, logs/…).
 app.setPath('sessionData', path.join(app.getPath('userData'), 'Chromium'))
@@ -100,7 +108,8 @@ function createWindow() {
     minWidth: 900,
     minHeight: 560,
     title: 'WP Dock',
-    titleBarStyle: 'hiddenInset',
+    // macOS draws the window buttons over the sidebar; Windows keeps its normal title bar, menu hidden until Alt.
+    ...(isMac ? { titleBarStyle: 'hiddenInset' as const } : { autoHideMenuBar: true }),
     backgroundColor: '#0d1b2a',
     show: false,
     webPreferences: {
@@ -141,9 +150,10 @@ async function checkForUpdatesFromMenu() {
     defaultId: 0,
     cancelId: 1,
     message: `WP Dock ${available.version} is available`,
-    detail:
-      `You have ${current}. Download the new version from GitHub, quit WP Dock, and drag the new app over ` +
-      'this one in Applications. Your sites and settings are kept.',
+    detail: isWin
+      ? `You have ${current}. Download the new installer from GitHub, quit WP Dock, and run it. Your sites and settings are kept.`
+      : `You have ${current}. Download the new version from GitHub, quit WP Dock, and drag the new app over ` +
+        'this one in Applications. Your sites and settings are kept.',
   })
   if (response === 0) void shell.openExternal(available.url)
 }
@@ -162,7 +172,21 @@ function buildMenu() {
   const devOnly: MenuItemConstructorOptions[] = app.isPackaged
     ? []
     : [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }]
+  // Windows has no app menu: its items go in File, and Help gets an About box.
+  const appMenu: MenuItemConstructorOptions[] = isMac
+    ? []
+    : [
+        {
+          label: 'File',
+          submenu: [
+            { label: 'Check for Updates…', click: () => void checkForUpdatesFromMenu() },
+            { type: 'separator' },
+            { role: 'quit' },
+          ],
+        },
+      ]
   const template: MenuItemConstructorOptions[] = [
+    ...appMenu,
     {
       label: app.name,
       submenu: [
@@ -178,7 +202,7 @@ function buildMenu() {
         { role: 'quit' },
       ],
     },
-    { role: 'fileMenu' },
+    ...(isMac ? [{ role: 'fileMenu' as const }] : []),
     { role: 'editMenu' },
     {
       label: 'View',
@@ -195,15 +219,19 @@ function buildMenu() {
     {
       role: 'help',
       submenu: [
+        ...(isMac ? [] : [{ role: 'about' as const }, { type: 'separator' as const }]),
         { label: 'WP Dock on GitHub', click: () => void shell.openExternal(REPO_URL) },
         { label: 'Report an Issue…', click: () => void shell.openExternal(`${REPO_URL}/issues/new/choose`) },
         { type: 'separator' },
         { label: 'Third-Party Licenses', click: () => void shell.openPath(notices) },
-        { label: 'Show WP Dock Data in Finder', click: () => void shell.openPath(dataDir()) },
+        {
+          label: isWin ? 'Show WP Dock Data in File Explorer' : 'Show WP Dock Data in Finder',
+          click: () => void shell.openPath(dataDir()),
+        },
       ],
     },
   ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  Menu.setApplicationMenu(Menu.buildFromTemplate(isMac ? template : template.filter((m) => m.label !== app.name)))
 }
 
 const EDITORS = [
@@ -214,7 +242,31 @@ const EDITORS = [
   'com.sublimetext.4',
 ]
 
+/** Editors' command-line launchers on Windows (each installer puts its own on PATH). */
+const WIN_EDITORS = ['code', 'cursor', 'codium', 'zed', 'subl']
+
+/**
+ * Run an editor's command-line launcher (a .cmd file, which only runs through cmd.exe) on a folder.
+ * The folder goes in through an environment variable expanded inside quotes, so cmd.exe never reads any
+ * of it as a command: a folder name can hold & or ^, but never a double quote. Kept apart from run(),
+ * which never uses a shell.
+ */
+function openWithWindowsCli(cli: string, dir: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile(
+      'cmd.exe',
+      ['/d', '/v:off', '/s', '/c', `""${cli}" "%WPDOCK_OPEN_DIR%""`],
+      { env: { ...process.env, WPDOCK_OPEN_DIR: dir }, windowsVerbatimArguments: true, windowsHide: true },
+      (err) => resolve(!err),
+    )
+  })
+}
+
 async function openInEditor(dir: string) {
+  if (isWin) {
+    for (const cmd of WIN_EDITORS) if (await openWithWindowsCli(cmd, dir)) return
+    throw new Error('No supported editor found on PATH (VS Code, Cursor, VSCodium, Zed or Sublime Text).')
+  }
   for (const id of EDITORS) {
     const res = await run('open', ['-b', id, dir])
     if (res.code === 0) return
@@ -387,7 +439,7 @@ function registerIpc() {
     return true
   })
   handle('backup:delete', async (id: string, backupId: string) => {
-    const ok = await confirm('Delete this backup?', 'It is moved to the Trash.', 'Delete')
+    const ok = await confirm('Delete this backup?', `It is moved to the ${TRASH}.`, 'Delete')
     if (!ok) return false
     await deleteBackup(id, backupId, (p) => shell.trashItem(p))
     manager.changed()
@@ -406,7 +458,7 @@ function registerIpc() {
     const ok = await confirm(
       `Delete the blueprint “${bp.name}”?`,
       bp.kind === 'snapshot'
-        ? 'Its saved copy of the site’s files and database is moved to the Trash. Sites made from it are not affected.'
+        ? `Its saved copy of the site’s files and database is moved to the ${TRASH}. Sites made from it are not affected.`
         : 'Sites made from it are not affected.',
       'Delete blueprint',
     )
@@ -491,8 +543,11 @@ function registerIpc() {
   handle('https:trust', async () => {
     const ok = await confirm(
       'Trust WP Dock’s local certificate?',
-      'This adds "WP Dock Local CA" to your login keychain as a trusted root, so https:// sites open without warnings. ' +
-        'macOS asks for your password to allow it. The certificate only exists on this Mac; you can remove it any time in Keychain Access.',
+      isWin
+        ? 'This adds "WP Dock Local CA" to your trusted root certificates, so https:// sites open without warnings. ' +
+            'Windows asks you to confirm. The certificate only exists on this PC; you can remove it any time in certmgr.msc.'
+        : 'This adds "WP Dock Local CA" to your login keychain as a trusted root, so https:// sites open without warnings. ' +
+            'macOS asks for your password to allow it. The certificate only exists on this Mac; you can remove it any time in Keychain Access.',
       'Trust certificate',
     )
     if (!ok) return false
@@ -507,7 +562,7 @@ function registerIpc() {
     const site = manager.get(id)
     const ok = await confirm(
       `Delete ${site.name}?`,
-      `The site folder, its database and its backups are moved to the Trash:\n${site.path}`,
+      `The site folder, its database and its backups are moved to the ${TRASH}:\n${site.path}`,
       'Delete site',
     )
     if (!ok) return false
@@ -597,6 +652,13 @@ function registerIpc() {
 
 app.whenReady().then(() => {
   manager = new SiteManager()
+  if (smokeTest) {
+    void runSmokeTest(manager).then(async (code) => {
+      await manager.shutdown().catch((err) => console.error('[smoke] shutdown error:', err))
+      app.exit(code)
+    })
+    return
+  }
   control = new ControlServer(manager)
   manager.onChange(() => win?.webContents.send('state:changed', manager.snapshot()))
   manager.onStarted((id) => checkUpdatesLater(manager, id))

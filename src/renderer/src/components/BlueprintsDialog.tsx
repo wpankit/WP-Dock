@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { AppState, Blueprint, BlueprintSettings, MenuItemSpec, Site, WebServer } from '../../../shared/types'
 import type { Run } from '../App'
 import { EnvFields, Modal, errMsg, formatBytes, type EnvChoice } from './common'
+import { THIS_COMPUTER } from '../platform'
 
 const WEB_LABEL: Record<WebServer, string> = { nginx: 'nginx', apache: 'Apache', caddy: 'Caddy' }
 
@@ -538,7 +539,7 @@ export function SaveBlueprintDialog({
               <strong>Snapshot</strong>
               <small>
                 A full copy of the site’s files and database, including custom plugins and content. New sites start as
-                exact copies. Stays on this Mac.
+                exact copies. Stays on {THIS_COMPUTER}.
               </small>
             </span>
           </label>

@@ -29,15 +29,15 @@ body:
     id: version
     attributes:
       label: WP Dock version
-      description: WP Dock → About WP Dock.
-      placeholder: '0.3.2'
+      description: WP Dock → About WP Dock (on Windows, Help → About WP Dock).
+      placeholder: '0.4.0-beta.1'
     validations:
       required: true
   - type: input
-    id: macos
+    id: os
     attributes:
-      label: macOS version and Mac
-      placeholder: macOS 15.4, MacBook Air M2
+      label: Operating system and computer
+      placeholder: macOS 15.4 on a MacBook Air M2, or Windows 11 24H2 on a Dell XPS 13
     validations:
       required: true
   - type: dropdown

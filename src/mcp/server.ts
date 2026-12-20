@@ -10,8 +10,8 @@
  *
  * Messages are newline-delimited JSON-RPC 2.0 on stdin/stdout; diagnostics go to stderr only.
  */
-import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { execFile, spawn } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -20,8 +20,17 @@ import readline from 'node:readline'
 
 declare const __APP_VERSION__: string
 
-const DATA_DIR = process.env.WPDOCK_DATA_DIR || path.join(os.homedir(), 'Library', 'Application Support', 'WP Dock')
-const SOCKET = path.join(DATA_DIR, 'run', 'control.sock')
+const isWin = process.platform === 'win32'
+/** The app's data folder, worked out the way src/main/paths.ts (standardDataDir) does. */
+const DATA_DIR =
+  process.env.WPDOCK_DATA_DIR ||
+  (isWin
+    ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'WP Dock')
+    : path.join(os.homedir(), 'Library', 'Application Support', 'WP Dock'))
+/** src/main/control.ts (controlSocket): a unix socket, or on Windows a named pipe named after the data folder. */
+const SOCKET = isWin
+  ? `\\\\.\\pipe\\wp-dock-${createHash('sha1').update(DATA_DIR).digest('hex').slice(0, 10)}`
+  : path.join(DATA_DIR, 'run', 'control.sock')
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json }
@@ -346,7 +355,7 @@ const TOOLS: Tool[] = [
   },
 ]
 
-const INSTRUCTIONS = `WP Dock runs local WordPress sites on this Mac, each with its own PHP, MySQL and web server.
+const INSTRUCTIONS = `WP Dock runs local WordPress sites on this ${isWin ? 'PC' : 'Mac'}, each with its own PHP, MySQL and web server.
 Start with list_sites: it gives each site's URL, status and wordpressRoot (the WordPress files, which you can read and edit directly).
 Use run_wp_cli for WordPress changes (plugins, themes, options, users, content, search-replace), query_database for read-only SQL, and read_log to debug errors (set_wp_debug turns on wp-content/debug.log).
 Make a backup with create_backup before risky changes, or checkpoint_database before changing data; restore_backup undoes either. list_plugins and update_plugins handle plugin and theme updates. Sites can only be deleted by the user, in the WP Dock app.
@@ -385,10 +394,20 @@ function request(method: string, params: unknown): Promise<unknown> {
 const notRunning = (err: unknown) => ['ENOENT', 'ECONNREFUSED'].includes((err as { code?: string }).code ?? '')
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-/** The installed app this script belongs to, e.g. /Applications/WP Dock.app (not in development). */
+/** The installed app this script belongs to, e.g. /Applications/WP Dock.app or WP Dock.exe (not in development). */
 function appBundle(): string | null {
+  if (isWin) return path.basename(process.execPath) === 'WP Dock.exe' ? process.execPath : null
   const bundle = path.resolve(process.execPath, '..', '..', '..')
   return path.basename(bundle) === 'WP Dock.app' ? bundle : null
+}
+
+/** Start WP Dock without bringing it to the front (macOS), or as its own process (Windows). */
+function launch(bundle: string): Promise<void> {
+  if (!isWin) return new Promise<void>((resolve) => execFile('/usr/bin/open', ['-g', bundle], () => resolve()))
+  const env = { ...process.env }
+  delete env.ELECTRON_RUN_AS_NODE
+  spawn(bundle, [], { detached: true, stdio: 'ignore', env }).unref()
+  return Promise.resolve()
 }
 
 /** True when the user switched off "Allow AI tools" in WP Dock → Settings (the app then closes the socket). */
@@ -411,7 +430,7 @@ async function openApp(): Promise<void> {
   }
   const bundle = appBundle()
   if (!bundle) throw new Error("WP Dock isn't running. Open it and try again.")
-  await new Promise<void>((resolve) => execFile('/usr/bin/open', ['-g', bundle], () => resolve()))
+  await launch(bundle)
   for (let i = 0; i < 60; i++) {
     await sleep(500)
     try {

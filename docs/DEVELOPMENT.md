@@ -276,3 +276,23 @@ certificates, passwords or API keys.
 
 Keep the install steps (including **Open Anyway** for releases that aren't notarized) at the top of
 the release notes, because that's what people read before they download.
+
+### Windows
+
+The Windows installer can only be built on Windows (`npm run fetch-binaries` fetches the Windows
+builds only there), so CI builds it: the `windows` job in `.github/workflows/ci.yml` runs the smoke
+test and then `npm run dist:win`, on every pull request, on `main` and on every `v*` tag. For a
+release, use the installer CI built from the tag, so it matches the tagged commit exactly:
+
+```bash
+git push origin vx.y.z                      # after tagging, as above
+gh run list --branch vx.y.z --workflow CI   # wait for this run to pass
+gh run download <run-id> -n WP-Dock-Windows-x64 -D dist/windows
+gh release upload vx.y.z dist/windows/WP-Dock-Setup-x.y.z-x64.exe
+```
+
+A Windows-only beta (`x.y.z-beta.n`) is published with `gh release create … --prerelease`. GitHub's
+"latest release" skips pre-releases, so Macs on the last release aren't offered it, and the update
+check orders versions the way semver does (`0.4.0-beta.1` < `0.4.0`), so beta users are told when the
+release comes out. The installer isn't code-signed yet, so the notes need the SmartScreen steps
+(**More info → Run anyway**) at the top.

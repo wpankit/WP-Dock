@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # A release tag builds the Windows installer from exactly the tagged commit (see docs/DEVELOPMENT.md).
+    tags: ['v*']
   pull_request:
 
 permissions:

@@ -177,7 +177,8 @@ since Windows has no PHP-FPM), plus Mailpit, WP-CLI, Adminer, backups, blueprint
 the AI tools. Its downloads are the official Windows builds: PHP from windows.php.net and MySQL from
 Oracle.
 
-- **Install:** run `WP-Dock-Setup-<version>-x64.exe` from a release marked as a pre-release. It
+- **Install:** download `WP-Dock-Setup-<version>-x64.exe` from the newest
+  [pre-release](https://github.com/wpankit/WP-Dock/releases) and run it. It
   installs for your user only, without administrator rights. The installer isn't code-signed yet, so
   Windows SmartScreen warns the first time: click **More info**, then **Run anyway**.
 - **You also need** the

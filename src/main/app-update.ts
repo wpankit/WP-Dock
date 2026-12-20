@@ -9,18 +9,42 @@ const TICK_MS = 60 * 60 * 1000
 /** The first check waits a little, so it never slows down starting the app. */
 const FIRST_CHECK_MS = 20 * 1000
 
-/** "1.2.3" or "v1.2.3" → [1, 2, 3]; null for anything else, pre-releases included. */
-function parse(version: string): number[] | null {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version.trim())
-  return m ? m.slice(1).map(Number) : null
+interface Version {
+  core: number[]
+  /** The pre-release part, "beta.1" → ['beta', 1]; empty for a release. */
+  pre: (number | string)[]
 }
 
-/** Whether version `a` is newer than `b`. */
+/** "1.2.3", "v1.2.3" or "1.2.3-beta.1"; null for anything else. */
+function parse(version: string): Version | null {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.exec(version.trim())
+  if (!m) return null
+  const pre = m[4] ? m[4].split('.').map((p) => (/^\d+$/.test(p) ? Number(p) : p)) : []
+  return { core: m.slice(1, 4).map(Number), pre }
+}
+
+/**
+ * Whether version `a` is newer than `b`, by semver's order: 0.4.0-beta.1 < 0.4.0-beta.2 < 0.4.0-rc.1 <
+ * 0.4.0. So someone on a beta hears about the release that follows it.
+ */
 export function isNewer(a: string, b: string): boolean {
   const x = parse(a)
   const y = parse(b)
   if (!x || !y) return false
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
+  for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i] > y.core[i]
+  // Same x.y.z: a release is newer than any of its pre-releases.
+  if (!x.pre.length || !y.pre.length) return !x.pre.length && y.pre.length > 0
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    const p = x.pre[i]
+    const q = y.pre[i]
+    if (p === q) continue
+    if (p === undefined) return false // fewer parts is older: beta < beta.1
+    if (q === undefined) return true
+    if (typeof p === 'number' && typeof q === 'number') return p > q
+    if (typeof p === 'number') return false // numbers come before words
+    if (typeof q === 'number') return true
+    return p > q
+  }
   return false
 }
 

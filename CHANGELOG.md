@@ -6,6 +6,10 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.0-beta.1] - 2026-12-20
+
+A Windows-only beta. Macs stay on 0.3.2: nothing changes for them yet.
+
 ### Added
 
 - **Windows beta.** WP Dock now builds for Windows 10 and 11 on x64 PCs, as a per-user installer. Sites
@@ -14,6 +18,12 @@ All notable changes to WP Dock are listed here. The format is based on
   pulling a live site aren't in the beta yet. A new Windows CI job makes a WordPress site with the app's
   own code, loads it, checks PHP's extensions, mail and loopback requests, stops it, and builds the
   installer.
+
+### Changed
+
+- The update check understands beta versions, so someone on 0.4.0-beta.1 is told when 0.4.0 is out.
+- The bug report form asks for the operating system (macOS or Windows) instead of only the macOS
+  version.
 
 ## [0.3.2] - 2026-12-10
 
@@ -159,7 +169,8 @@ First public release, for Apple silicon Macs on macOS 14 or later.
 - A Claude connector (MCP) for Claude Desktop and Claude Code, with an on/off switch and an
   activity log.
 
-[Unreleased]: https://github.com/wpankit/WP-Dock/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/wpankit/WP-Dock/compare/v0.4.0-beta.1...HEAD
+[0.4.0-beta.1]: https://github.com/wpankit/WP-Dock/compare/v0.3.2...v0.4.0-beta.1
 [0.3.2]: https://github.com/wpankit/WP-Dock/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/wpankit/WP-Dock/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/wpankit/WP-Dock/compare/v0.2.1...v0.3.0

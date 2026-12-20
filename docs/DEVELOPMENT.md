@@ -282,7 +282,9 @@ the release notes, because that's what people read before they download.
 The Windows installer can only be built on Windows (`npm run fetch-binaries` fetches the Windows
 builds only there), so CI builds it: the `windows` job in `.github/workflows/ci.yml` runs the smoke
 test and then `npm run dist:win`, on every pull request, on `main` and on every `v*` tag. For a
-release, use the installer CI built from the tag, so it matches the tagged commit exactly:
+release, use the installer CI built from the tag, so it matches the tagged commit exactly. (The `dist` scripts pass
+`--publish never`: electron-builder would otherwise try to publish to GitHub by itself when it runs
+in CI on a push, and fail without a token. Releases are always uploaded with `gh`.)
 
 ```bash
 git push origin vx.y.z                      # after tagging, as above

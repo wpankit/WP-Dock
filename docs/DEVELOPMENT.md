@@ -297,4 +297,6 @@ A Windows-only beta (`x.y.z-beta.n`) is published with `gh release create … --
 "latest release" skips pre-releases, so Macs on the last release aren't offered it, and the update
 check orders versions the way semver does (`0.4.0-beta.1` < `0.4.0`), so beta users are told when the
 release comes out. The installer isn't code-signed yet, so the notes need the SmartScreen steps
-(**More info → Run anyway**) at the top.
+(**More info → Run anyway**) at the top. GitHub has no link that always points at the newest
+pre-release, so point the README's Windows links (the one under the title and the one in **Windows
+(beta)**) at the new release.

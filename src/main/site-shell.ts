@@ -5,6 +5,7 @@ import type { Site } from '../shared/types'
 import { phpBin } from './catalog'
 import { bin, dataPath, sitePaths } from './paths'
 import { exe, isWin, withPath } from './platform'
+import { windowsIniEnv } from './services/php'
 import { run } from './util/proc'
 
 /** Single-quote for /bin/sh and zsh. */
@@ -100,6 +101,7 @@ function openWindowsShell(site: Site, mysqlBinDir: string, mysqlClientCnf: strin
   )
   const env = {
     ...withPath(process.env, [binDir, mysqlBinDir]),
+    ...windowsIniEnv(p.phpIni),
     WPDOCK_SITE: site.id,
     WP_CLI_CACHE_DIR: dataPath('cache', 'wp-cli'),
   }

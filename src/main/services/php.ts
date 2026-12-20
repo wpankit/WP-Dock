@@ -206,6 +206,16 @@ export function toolEnv(mysql?: string): NodeJS.ProcessEnv {
   }
 }
 
+/**
+ * On Windows, PHP's extensions (mysqli included) only load from php.ini, and WP-CLI starts some commands
+ * in a second PHP process without our `-c` (`rewrite structure` flushes that way). PHPRC names the
+ * folder PHP looks in for php.ini, so those processes get the site's settings too. Not used on macOS,
+ * where the extensions are built in and the site's php.ini could turn Xdebug on in them.
+ */
+export function windowsIniEnv(phpIni: string): NodeJS.ProcessEnv {
+  return isWin ? { PHPRC: path.dirname(phpIni) } : {}
+}
+
 export interface WpCliOptions {
   sitePath: string
   php: string
@@ -232,7 +242,7 @@ export function wpCli(opts: WpCliOptions, args: string[], check = true): Promise
   const runner = check ? runOk : run
   return runner(phpBin(opts.php), fullArgs, {
     cwd: p.public,
-    env: toolEnv(opts.mysql),
+    env: { ...toolEnv(opts.mysql), ...windowsIniEnv(p.phpIni) },
     onLine: opts.onLine,
     ...(opts.timeoutMs ? { timeout: opts.timeoutMs, killSignal: 'SIGKILL' as const } : {}),
   })

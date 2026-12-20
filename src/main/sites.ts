@@ -63,7 +63,7 @@ import { AiSessions } from './ai-sessions'
 import { AppUpdates } from './app-update'
 import { ShareManager } from './share'
 import { findFreePort, isPortFree, reapOrphans, waitForPort, type ManagedProcess } from './util/proc'
-import { copyPath } from './util/files'
+import { copyPath, removeTree } from './util/files'
 import { installMuPlugin } from './wp-assets'
 import { isWpress } from './wpress'
 
@@ -772,8 +772,9 @@ export class SiteManager {
     this.sites = this.sites.filter((s) => s.id !== site.id)
     delete this.runtime[site.id]
     this.persist()
-    rmSync(site.path, { recursive: true, force: true })
-    rmSync(mysqlPaths(site.id).root, { recursive: true, force: true })
+    // Never throws: the error that made the site fail is the one to report.
+    await removeTree(site.path)
+    await removeTree(mysqlPaths(site.id).root)
   }
 
   /**

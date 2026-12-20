@@ -1,8 +1,17 @@
 import { mkdirSync, readdirSync, rmSync } from 'node:fs'
-import { copyFile, cp, lstat, readdir } from 'node:fs/promises'
+import { copyFile, cp, lstat, readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { isWin, tarBin } from '../platform'
 import { run, runOk } from './proc'
+
+/**
+ * Delete a file or folder tree as far as possible, without throwing. On Windows a file that a process
+ * has only just closed (a server that just stopped, a log, the virus scanner) can block the delete for
+ * a moment, so there it retries for a few seconds.
+ */
+export async function removeTree(target: string): Promise<void> {
+  await rm(target, { recursive: true, force: true, maxRetries: isWin ? 10 : 0, retryDelay: 300 }).catch(() => {})
+}
 
 async function walkSize(dir: string): Promise<number> {
   let total = 0

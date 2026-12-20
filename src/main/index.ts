@@ -8,6 +8,7 @@ import {
   type MenuItemConstructorOptions,
   type MessageBoxOptions,
 } from 'electron'
+import { execFile } from 'node:child_process'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -244,18 +245,26 @@ const EDITORS = [
 /** Editors' command-line launchers on Windows (each installer puts its own on PATH). */
 const WIN_EDITORS = ['code', 'cursor', 'codium', 'zed', 'subl']
 
+/**
+ * Run an editor's command-line launcher (a .cmd file, which only runs through cmd.exe) on a folder.
+ * The folder goes in through an environment variable expanded inside quotes, so cmd.exe never reads any
+ * of it as a command: a folder name can hold & or ^, but never a double quote. Kept apart from run(),
+ * which never uses a shell.
+ */
+function openWithWindowsCli(cli: string, dir: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile(
+      'cmd.exe',
+      ['/d', '/v:off', '/s', '/c', `""${cli}" "%WPDOCK_OPEN_DIR%""`],
+      { env: { ...process.env, WPDOCK_OPEN_DIR: dir }, windowsVerbatimArguments: true, windowsHide: true },
+      (err) => resolve(!err),
+    )
+  })
+}
+
 async function openInEditor(dir: string) {
   if (isWin) {
-    // These are .cmd files, which only run through cmd.exe. The folder goes in through an environment
-    // variable, expanded inside quotes, so cmd.exe never reads any of it as a command: a folder name can
-    // hold & or ^, but never a double quote.
-    for (const cmd of WIN_EDITORS) {
-      const res = await run('cmd.exe', ['/d', '/v:off', '/s', '/c', `""${cmd}" "%WPDOCK_OPEN_DIR%""`], {
-        env: { ...process.env, WPDOCK_OPEN_DIR: dir },
-        windowsVerbatimArguments: true,
-      })
-      if (res.code === 0) return
-    }
+    for (const cmd of WIN_EDITORS) if (await openWithWindowsCli(cmd, dir)) return
     throw new Error('No supported editor found on PATH (VS Code, Cursor, VSCodium, Zed or Sublime Text).')
   }
   for (const id of EDITORS) {

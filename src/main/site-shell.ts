@@ -66,8 +66,11 @@ export async function openSiteShell(site: Site, mysqlBinDir: string, mysqlClient
   await run('open', ['-a', 'Terminal', launcher])
 }
 
-/** For cmd.exe: a double-quoted argument (Windows paths never contain double quotes). */
-const dq = (s: string) => `"${s}"`
+/**
+ * A double-quoted argument inside a .cmd file. Windows paths never contain double quotes, and & | < > ^
+ * are plain text inside them, but a batch file expands %…% even there, so % is doubled.
+ */
+const dq = (s: string) => `"${s.replace(/%/g, '%%')}"`
 
 /**
  * Windows: a Command Prompt window in the site's WordPress folder, with .cmd wrappers for php, wp, mysql

@@ -17,6 +17,7 @@
 
 <p align="center">
   <a href="https://github.com/wpankit/WP-Dock/releases/latest"><strong>Download for macOS</strong></a> ·
+  <a href="https://github.com/wpankit/WP-Dock/releases/tag/v0.4.0-beta.1"><strong>Download for Windows (beta)</strong></a> ·
   <a href="https://wpankit.com/wp-dock/">Website</a> ·
   <a href="#features">Features</a> ·
   <a href="#quick-start">Quick start</a> ·
@@ -124,7 +125,8 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 ## Download and install
 
 **You need:** a Mac with Apple silicon (M1 or later) running macOS 14 Sonoma or later, and about
-1 GB of free disk space (the app is about 725 MB once installed, plus your sites).
+1 GB of free disk space (the app is about 725 MB once installed, plus your sites). On a Windows PC,
+see [Windows (beta)](#windows-beta).
 
 1. Download
    [**WP-Dock-arm64.dmg**](https://github.com/wpankit/WP-Dock/releases/latest/download/WP-Dock-arm64.dmg),
@@ -177,10 +179,12 @@ since Windows has no PHP-FPM), plus Mailpit, WP-CLI, Adminer, backups, blueprint
 the AI tools. Its downloads are the official Windows builds: PHP from windows.php.net and MySQL from
 Oracle.
 
-- **Install:** download `WP-Dock-Setup-<version>-x64.exe` from the newest
-  [pre-release](https://github.com/wpankit/WP-Dock/releases) and run it. It
-  installs for your user only, without administrator rights. The installer isn't code-signed yet, so
-  Windows SmartScreen warns the first time: click **More info**, then **Run anyway**.
+- **Install:** download
+  [**WP-Dock-Setup-0.4.0-beta.1-x64.exe**](https://github.com/wpankit/WP-Dock/releases/download/v0.4.0-beta.1/WP-Dock-Setup-0.4.0-beta.1-x64.exe)
+  and run it. The [release page](https://github.com/wpankit/WP-Dock/releases/tag/v0.4.0-beta.1)
+  has the release notes and the file's SHA-256. It installs for your user only, without administrator
+  rights. The installer isn't code-signed yet, so Windows SmartScreen warns the first time: click
+  **More info**, then **Run anyway**.
 - **You also need** the
   [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe), which
   PHP and MySQL use. Most PCs already have it; WP Dock tells you if it's missing.

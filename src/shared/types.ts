@@ -466,6 +466,128 @@ export interface MenuItemSpec {
   submenu?: MenuItemSpec[]
 }
 
+// ---- Tools ---------------------------------------------------------------------------------------
+
+/** A change a tool made: the checkpoint saved before it, to undo it from Backups. */
+export interface ToolChange {
+  /** Backup id of the database checkpoint taken just before the change. */
+  checkpoint: string
+  message: string
+}
+
+export interface SearchReplaceInput {
+  search: string
+  replace: string
+  /** false = a dry run that changes nothing. */
+  apply: boolean
+  /** Treat `search` as a regular expression (PCRE, without delimiters). */
+  regex?: boolean
+  /** Also replace the JSON-escaped form (`https:\/\/…`), as block attributes and JSON options store URLs. */
+  escaped?: boolean
+  /** Every table in the database, not only the ones with the site's table prefix. */
+  allTables?: boolean
+  /** Leave the guid column alone (default true): WordPress uses it as an id, not a link. */
+  skipGuid?: boolean
+}
+
+export interface SearchReplaceRow {
+  table: string
+  column: string
+  count: number
+  /** 'PHP' when values were unserialized and walked; 'SQL' for a plain REPLACE. */
+  type: string
+}
+
+export interface SearchReplaceSample {
+  where: string
+  before: string
+  after: string
+}
+
+export interface SearchReplaceReport {
+  applied: boolean
+  total: number
+  rows: SearchReplaceRow[]
+  /** Up to 40 changed values, with a little context. */
+  samples: SearchReplaceSample[]
+  /** Set when applied. */
+  checkpoint?: string
+}
+
+export type SerializedKind = 'option' | 'post' | 'user' | 'term' | 'comment'
+
+/** An option by name, or one object's meta value (`id` and `name` = meta key). */
+export interface SerializedRef {
+  kind: SerializedKind
+  name: string
+  id?: number
+}
+
+export interface SerializedValue {
+  exists: boolean
+  /** The value as stored. */
+  raw: string
+  /** Was it PHP-serialized? */
+  serialized: boolean
+  /** The unserialized value as pretty JSON. */
+  json: string
+  /** PHP objects can't round-trip through JSON, so such values are read-only here. */
+  hasObjects: boolean
+  /** Meta keys can repeat; how many rows share this key (all are updated together). */
+  rows: number
+}
+
+export interface SerializedQuery {
+  kind: SerializedKind
+  search: string
+  id?: number
+}
+
+export interface SerializedKey {
+  name: string
+  size: number
+  serialized: boolean
+}
+
+export interface WpConfigEntry {
+  name: string
+  value: string
+  type: 'constant' | 'variable' | string
+  /** Managed by WP Dock (database settings): shown, not editable. */
+  locked?: boolean
+  /** A salt or key: hidden until shown. */
+  secret?: boolean
+}
+
+export interface WpConfigInfo {
+  path: string
+  entries: WpConfigEntry[]
+  /** A copy from before the last change made here exists. */
+  canUndo: boolean
+}
+
+export interface CronEvent {
+  hook: string
+  nextRunGmt: string
+  nextRunRelative: string
+  recurrence: string
+  schedule: string | false
+  args: unknown[]
+}
+
+export interface CronInfo {
+  events: CronEvent[]
+  schedules: { name: string; display: string; interval: number }[]
+  /** `wp cron test`: can WordPress reach itself to run cron? Unknown while the site is stopped. */
+  spawn: { ok: boolean; message: string } | null
+}
+
+export interface CronRunResult {
+  info: CronInfo
+  output: string
+  checkpoint: string
+}
+
 export interface WpDockApi {
   /** The system WP Dock runs on, as Node names it: 'darwin' (macOS) or 'win32' (the Windows beta). */
   platform: string
@@ -532,6 +654,28 @@ export interface WpDockApi {
   updateExtensions(id: string, items: ExtensionRef[], backup: boolean): Promise<ExtensionUpdateResult[]>
   /** Activate or deactivate a plugin, or activate a theme. */
   setExtensionActive(id: string, ref: ExtensionRef, on: boolean): Promise<SiteExtensions>
+  // ---- Tools (src/main/tools) ----
+  /** T1: a dry run when `input.apply` is false; otherwise saves a checkpoint and replaces. */
+  searchReplace(id: string, input: SearchReplaceInput): Promise<SearchReplaceReport>
+  /** T2: one option or meta value, unserialized for editing. */
+  readSerialized(id: string, ref: SerializedRef): Promise<SerializedValue>
+  /** T2: write a value back (serialized by WordPress), after a checkpoint. */
+  writeSerialized(id: string, ref: SerializedRef, json: string): Promise<ToolChange>
+  /** T2: option names, or one object's meta keys, matching `search`. */
+  findSerialized(id: string, query: SerializedQuery): Promise<SerializedKey[]>
+  /** T2: PHP serialize() text ↔ JSON, with the site's PHP. */
+  convertSerialized(id: string, mode: 'decode' | 'encode', text: string): Promise<string>
+  /** T3 */
+  readWpConfig(id: string): Promise<WpConfigInfo>
+  setWpConfig(id: string, name: string, value: string, raw: boolean): Promise<WpConfigInfo>
+  deleteWpConfig(id: string, name: string): Promise<WpConfigInfo>
+  shuffleSalts(id: string): Promise<WpConfigInfo>
+  /** Put wp-config.php back to the copy saved before the last change made here. */
+  undoWpConfig(id: string): Promise<WpConfigInfo>
+  /** T4 */
+  listCron(id: string): Promise<CronInfo>
+  runCron(id: string, hook: string): Promise<CronRunResult>
+  deleteCron(id: string, hook: string): Promise<CronInfo>
   /** Asks first (with an optional backup); resolves with the new version, or null if cancelled. */
   updateWordPress(id: string, version?: string): Promise<string | null>
   /** Create a settings blueprint, or change one (`draft.id`). */

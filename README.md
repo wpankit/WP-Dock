@@ -109,9 +109,9 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 - **WP-CLI**, **Mailpit** (catches every outgoing email) and **Adminer** (database UI, signed in)
 - A **log viewer** for PHP, `debug.log`, the web server, PHP-FPM and MySQL, plus a **WP_DEBUG** switch
 - Open a site in **VS Code, Cursor, VSCodium, Zed or Sublime Text**
-- A **Tools** area with a **⌘K command palette** for tools, sites and actions. It starts with a
-  **JSON** tool (format, validate, minify, JSON ↔ CSV); tools that work on your sites, such as search
-  & replace, are next. Everything runs on your computer
+- A **Tools** area with a **⌘K command palette** for tools, sites and actions: **search & replace**
+  (serialized-safe, with a preview), **serialized data**, **wp-config & salts**, **cron events** and a
+  **JSON** tool. Everything runs on your computer
 
 **Organised and AI-ready**
 
@@ -528,9 +528,26 @@ all free and all running on your computer, so nothing is uploaded.
 - **JSON** formats, validates and minifies JSON, with the line and column of any mistake, and converts
   JSON to CSV and back. Paste text, open or drop a file, then copy or save the result.
 
-Planned tools are shown marked **Soon**: search & replace (serialized-safe, with a preview), serialized
-data, wp-config and salts, cron events, image optimizing, and more. Ideas are welcome in
-[issues](https://github.com/wpankit/WP-Dock/issues).
+Tools that work on a site run with the site's own PHP and WP-CLI, and work on a stopped site too (its
+database is started for the moment and stopped again). Anything that changes the database saves a
+checkpoint first, and **Undo** rolls it back.
+
+- **Search & replace** swaps a domain or any text across the database. **Preview changes** shows each
+  table and column that would change, with examples, before anything is written. Serialized PHP values
+  are unserialized first, so they stay valid, and the JSON-escaped form (`https:\/\/`) used by blocks
+  can be replaced too. Post GUIDs are left alone unless you say otherwise.
+- **Serialized data** finds an option, or a post, user, term or comment's meta, and shows it as JSON to
+  edit and save; WordPress serializes it again. Values holding PHP objects are shown but not saved, so
+  nothing is lost. **Convert text** turns pasted `serialize()` text into JSON and back.
+- **wp-config & salts** lists the constants in `wp-config.php` and sets, adds or removes them, with
+  switches for the common ones (debug mode, `SCRIPT_DEBUG`, turning off WP-Cron…). **New salts** signs
+  everyone out. The database settings WP Dock relies on are shown but locked. A copy of the file is
+  kept before each change, and **Undo last change** puts it back.
+- **Cron events** lists every scheduled event with when it runs next, runs one now or deletes it, and
+  checks whether WordPress can reach its own `wp-cron.php` so events fire by themselves.
+
+Planned tools are shown marked **Soon**: image optimizing, hooks and REST routes, autoload, and more.
+Ideas are welcome in [issues](https://github.com/wpankit/WP-Dock/issues).
 
 ### Menu bar
 
@@ -661,6 +678,11 @@ nothing else needs installing.
 | `scaffold`                | Start a plugin, a block (no build step), a block theme, a child theme, or PHPUnit tests for a plugin or theme                |
 | `list_ai_changes`         | What this conversation, and up to two before it, changed on a site: files added, changed or deleted, and the database        |
 | `undo_ai_changes`         | Put a site back the way it was when a conversation started, backing up the current state first                               |
+| `preview_search_replace`  | A dry run of a search & replace across the database: the tables and columns that would change, with examples                 |
+| `search_replace`          | Run it, serialized-safe, after a database checkpoint                                                                         |
+| `list_cron_events`        | A site's scheduled events and schedules, and whether WP-Cron can fire on its own                                             |
+| `run_cron_event`          | Run every event with a hook now (after a database checkpoint)                                                                |
+| `delete_cron_event`       | Unschedule every event with a hook (after a database checkpoint)                                                             |
 
 Claude can also read and edit a site's files directly with its own tools, using the WordPress folder
 `list_sites` gives it. Sites are named by their name, address or id.

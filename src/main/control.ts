@@ -17,7 +17,7 @@ import {
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import type { LogKind, McpInfo, Site, SiteChanges, WebServer } from '../shared/types'
+import type { LogKind, McpInfo, SearchReplaceInput, Site, SiteChanges, WebServer } from '../shared/types'
 import { environment } from './catalog'
 import { dataDir, dataPath, shortHash, sitePaths, standardDataDir } from './paths'
 import { isWin } from './platform'
@@ -32,6 +32,8 @@ import { blueprintEnv, createSite, findBlueprint } from './blueprints'
 import { wpArgs } from './util/wp-args'
 import { run } from './util/proc'
 import { aiAppName } from '../shared/ai-client'
+import { searchReplace } from './tools/search-replace'
+import { deleteCron, listCron, runCron } from './tools/cron'
 import { SCAFFOLD_KINDS, listAbilities, runAbility, scaffold, type ScaffoldKind } from './site-tools'
 
 /**
@@ -190,6 +192,11 @@ const TOUCHES: Record<string, 'read' | 'change'> = {
   update_wordpress: 'change',
   run_ability: 'change',
   scaffold: 'change',
+  preview_search_replace: 'read',
+  list_cron_events: 'read',
+  search_replace: 'change',
+  run_cron_event: 'change',
+  delete_cron_event: 'change',
 }
 
 function handlers(m: SiteManager): Record<string, Handler> {
@@ -370,6 +377,41 @@ function handlers(m: SiteManager): Record<string, Handler> {
         checkpoint: latest ?? null,
         restore: 'restore_backup with this id rolls the database back; files are not touched.',
       }
+    },
+
+    async preview_search_replace(p) {
+      const s = resolveSite(m, p.site)
+      return { site: s.id, ...(await searchReplace(m, s.id, srInput(p, false))) }
+    },
+
+    async search_replace(p) {
+      const s = resolveSite(m, p.site)
+      const r = await searchReplace(m, s.id, srInput(p, true))
+      return {
+        site: s.id,
+        replaced: r.total,
+        columns: r.rows,
+        checkpoint: r.checkpoint,
+        undo: 'restore_backup with this checkpoint id rolls the database back.',
+      }
+    },
+
+    async list_cron_events(p) {
+      const s = resolveSite(m, p.site)
+      return { site: s.id, ...(await listCron(m, s.id)) }
+    },
+
+    async run_cron_event(p) {
+      const s = resolveSite(m, p.site)
+      const r = await runCron(m, s.id, String(p.hook ?? ''))
+      return { site: s.id, output: r.output, checkpoint: r.checkpoint }
+    },
+
+    async delete_cron_event(p) {
+      const s = resolveSite(m, p.site)
+      const hook = String(p.hook ?? '')
+      const info = await deleteCron(m, s.id, hook)
+      return { site: s.id, deleted: hook, remaining: info.events.filter((e) => e.hook === hook).length }
     },
 
     async list_backups(p) {
@@ -915,5 +957,18 @@ export async function mcpInfo(control: ControlServer, enabled: boolean): Promise
     otherAppsJson: otherAppsJson(),
     locationProblem: locationProblem(),
     logFile: dataPath('logs', 'mcp.log'),
+  }
+}
+
+/** search_replace and its preview take snake_case options; escaped and skip_guid default to true. */
+function srInput(p: Params, apply: boolean): SearchReplaceInput {
+  return {
+    search: String(p.search ?? ''),
+    replace: String(p.replace ?? ''),
+    apply,
+    escaped: p.escaped !== false,
+    regex: p.regex === true,
+    allTables: p.all_tables === true,
+    skipGuid: p.skip_guid !== false,
   }
 }

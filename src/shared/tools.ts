@@ -72,7 +72,7 @@ export const TOOLS: ToolDef[] = [
     categories: ['site', 'data', 'text'],
     keywords: 'domain url migrate replace serialized find',
     icon: I.search,
-    status: 'soon',
+    status: 'ready',
   },
   {
     id: 'serialized',
@@ -83,7 +83,7 @@ export const TOOLS: ToolDef[] = [
     categories: ['site', 'data'],
     keywords: 'serialize unserialize php meta option',
     icon: I.lines,
-    status: 'soon',
+    status: 'ready',
   },
   {
     id: 'wp-config',
@@ -94,7 +94,7 @@ export const TOOLS: ToolDef[] = [
     categories: ['site', 'security', 'code'],
     keywords: 'salts keys debug constants wp-config',
     icon: I.key,
-    status: 'soon',
+    status: 'ready',
   },
   {
     id: 'cron',
@@ -105,7 +105,7 @@ export const TOOLS: ToolDef[] = [
     categories: ['site'],
     keywords: 'cron schedule wp-cron events',
     icon: I.clock,
-    status: 'soon',
+    status: 'ready',
   },
   {
     id: 'optimize-images',

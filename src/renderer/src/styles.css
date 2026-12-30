@@ -2609,3 +2609,277 @@ kbd,
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* ---- Site tools (Search & replace, Serialized data, wp-config, Cron) ---- */
+
+.tool-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.tool-body h3 {
+  margin: 8px 0 4px;
+  font-size: 13.5px;
+}
+
+.tool-options,
+.tool-actions,
+.quick-flags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.tool-actions .spacer {
+  flex: 1;
+}
+
+.filter-input {
+  width: 240px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.filter-input:focus {
+  outline: 2px solid rgb(20 184 166 / 30%);
+  border-color: var(--teal);
+}
+
+.tool-body > .segmented {
+  align-self: flex-start;
+}
+
+.tool-actions .tool-status {
+  border-top: 0;
+  padding: 0;
+  min-height: 0;
+}
+
+.tool-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  white-space: pre-wrap;
+}
+
+.tool-note.ok {
+  background: rgb(20 184 166 / 9%);
+  border-color: rgb(20 184 166 / 35%);
+}
+
+.tool-note.warn {
+  background: rgb(245 165 36 / 10%);
+  border-color: rgb(245 165 36 / 35%);
+}
+
+.tool-note.error {
+  background: rgb(229 72 77 / 9%);
+  border-color: rgb(229 72 77 / 30%);
+  color: var(--red);
+}
+
+.note-err {
+  color: var(--red);
+}
+
+.sr-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.sr-fields .field,
+.config-edit .field {
+  margin: 0;
+}
+
+.mono {
+  font-family: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 6px;
+}
+
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-samples {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sr-samples li {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--surface);
+  min-width: 0;
+}
+
+.diff {
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.diff.del {
+  background: rgb(229 72 77 / 9%);
+}
+
+.diff.add {
+  background: rgb(20 184 166 / 11%);
+}
+
+.ser-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.ser-keys {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  max-height: 520px;
+  overflow: auto;
+}
+
+.ser-keys button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.ser-keys button:hover {
+  background: var(--code-bg);
+}
+
+.ser-keys button.active {
+  background: rgb(20 184 166 / 14%);
+}
+
+.ser-keys li.muted {
+  padding: 6px 8px;
+}
+
+.ser-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ser-editor .code-area {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.ser-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.ser-raw pre,
+.cron-output {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 200px;
+  overflow: auto;
+}
+
+.ser-raw summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.id-input {
+  width: 80px;
+}
+
+.config-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.config-edit .field {
+  min-width: 200px;
+}
+
+.config-edit .field.grow {
+  flex: 1;
+}
+
+.config-table td:first-child {
+  width: 34%;
+}
+
+.config-value {
+  overflow-wrap: anywhere;
+}
+
+.cron-table td.overdue {
+  color: var(--amber);
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .ser-layout {
+    grid-template-columns: 1fr;
+  }
+}

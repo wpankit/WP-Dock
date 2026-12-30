@@ -6,6 +6,12 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+The Tools release, for Mac and the Windows beta. Macs come straight from 0.3.2, so the changes in
+0.4.0-beta.1 below (the update check that understands betas, the bug form's operating system field)
+reach them too.
+
 ### Added
 
 - **Tools.** A new Tools area in the sidebar, with search by the job, categories, Recent and Pin. Each
@@ -189,7 +195,8 @@ First public release, for Apple silicon Macs on macOS 14 or later.
 - A Claude connector (MCP) for Claude Desktop and Claude Code, with an on/off switch and an
   activity log.
 
-[Unreleased]: https://github.com/wpankit/WP-Dock/compare/v0.4.0-beta.1...HEAD
+[Unreleased]: https://github.com/wpankit/WP-Dock/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/wpankit/WP-Dock/compare/v0.4.0-beta.1...v0.5.0
 [0.4.0-beta.1]: https://github.com/wpankit/WP-Dock/compare/v0.3.2...v0.4.0-beta.1
 [0.3.2]: https://github.com/wpankit/WP-Dock/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/wpankit/WP-Dock/compare/v0.3.0...v0.3.1

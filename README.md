@@ -109,6 +109,9 @@ If you use Local today, WP Dock can copy your sites over in one click without to
 - **WP-CLI**, **Mailpit** (catches every outgoing email) and **Adminer** (database UI, signed in)
 - A **log viewer** for PHP, `debug.log`, the web server, PHP-FPM and MySQL, plus a **WP_DEBUG** switch
 - Open a site in **VS Code, Cursor, VSCodium, Zed or Sublime Text**
+- A **Tools** area with a **⌘K command palette** for tools, sites and actions. It starts with a
+  **JSON** tool (format, validate, minify, JSON ↔ CSV); tools that work on your sites, such as search
+  & replace, are next. Everything runs on your computer
 
 **Organised and AI-ready**
 
@@ -511,6 +514,23 @@ site's admin. Exports leave it out, and it does nothing without a token file any
 Every email PHP sends goes to Mailpit (**Open mail inbox** in the sidebar), so nothing reaches real
 inboxes. The **Database** tab has the connection details (user `root`, password `root`, host
 127.0.0.1 and the site's own port) for any MySQL client, and opens Adminer already signed in.
+
+### Tools
+
+**Tools** in the sidebar opens the Tools area: what you reach for while building a WordPress site,
+all free and all running on your computer, so nothing is uploaded.
+
+- **Search by the job.** Type what you want done (`json`, `csv`, `webp`, `salts`…) or pick a category.
+  Recently used tools are listed at the top, and **Pin** keeps a tool in the sidebar.
+- **Command palette.** Press **⌘K** (**Ctrl+K** on Windows) anywhere to open a tool, jump to a site, or
+  run an action such as starting the site on screen, opening WP Admin or creating a new site.
+- **A site's Tools tab** lists the tools that work on that site, opening already set to it.
+- **JSON** formats, validates and minifies JSON, with the line and column of any mistake, and converts
+  JSON to CSV and back. Paste text, open or drop a file, then copy or save the result.
+
+Planned tools are shown marked **Soon**: search & replace (serialized-safe, with a preview), serialized
+data, wp-config and salts, cron events, image optimizing, and more. Ideas are welcome in
+[issues](https://github.com/wpankit/WP-Dock/issues).
 
 ### Menu bar
 

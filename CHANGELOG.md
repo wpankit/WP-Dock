@@ -6,6 +6,16 @@ All notable changes to WP Dock are listed here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **Tools.** A new Tools area in the sidebar, with search by the job, categories, Recent and Pin. Each
+  site page gets a Tools tab for the tools that work on that site. Planned tools are shown as Soon.
+- **Command palette.** ⌘K (Ctrl+K on Windows) opens one search box for tools, sites and actions:
+  start or stop the site on screen, open it or WP Admin, open its shell or folder, create or import a
+  site, and more.
+- **JSON tool.** Format, validate and minify JSON, with the line and column of any mistake, and convert
+  JSON to CSV and CSV to JSON. Works on pasted text or a file, and nothing leaves your computer.
+
 ## [0.4.0-beta.1] - 2026-12-20
 
 A Windows-only beta. Macs stay on 0.3.2: nothing changes for them yet.

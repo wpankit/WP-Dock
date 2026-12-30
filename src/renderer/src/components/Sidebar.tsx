@@ -2,7 +2,10 @@ import { useRef, useState, type DragEvent } from 'react'
 import type { AppState, Folder, MenuItemSpec, ServiceName, Site } from '../../../shared/types'
 import type { Run } from '../App'
 import { Logo } from './Logo'
-import { FILE_MANAGER, isWin } from '../platform'
+import { FILE_MANAGER, PALETTE_KEY, isWin } from '../platform'
+import { TOOLS, toolById } from '../../../shared/tools'
+import { ToolIcon, GRID_ICON } from './tools/ToolIcon'
+import { useToolPrefs } from './tools/store'
 
 const SERVICE_LABELS: Record<ServiceName, string> = { caddy: 'Router (Caddy)', mailpit: 'Mail (Mailpit)' }
 
@@ -16,6 +19,11 @@ interface Props {
   onSettings(): void
   onBlueprints(): void
   onSaveBlueprint(siteId: string): void
+  /** What the main area shows: a site, or the Tools area (with the open tool, if any). */
+  view: { kind: 'site' } | { kind: 'tools'; tool?: string }
+  onTools(): void
+  onOpenTool(id: string): void
+  onPalette(): void
   run: Run
 }
 
@@ -38,8 +46,15 @@ export function Sidebar({
   onSettings,
   onBlueprints,
   onSaveBlueprint,
+  view,
+  onTools,
+  onOpenTool,
+  onPalette,
   run,
 }: Props) {
+  const { pinned } = useToolPrefs()
+  const pinnedTools = pinned.map(toolById).filter((t) => t && t.status === 'ready')
+  const readyCount = TOOLS.filter((t) => t.status === 'ready').length
   const api = window.wpdock
   // A new version's notice stays until the user downloads it or chooses Later; the next version shows again.
   const update = state.appUpdate.available
@@ -225,7 +240,7 @@ export function Sidebar({
     return (
       <button
         key={s.id}
-        className={`site-item ${s.id === selected ? 'active' : ''} ${dragging?.id === s.id ? 'dragging' : ''}`}
+        className={`site-item ${view.kind === 'site' && s.id === selected ? 'active' : ''} ${dragging?.id === s.id ? 'dragging' : ''}`}
         onClick={() => onSelect(s.id)}
         onContextMenu={(e) => {
           e.preventDefault()
@@ -377,6 +392,32 @@ export function Sidebar({
               onCancel={() => setEditing(null)}
             />
           </div>
+        )}
+      </nav>
+      <div className="list-head tools-list-head">
+        <span>Tools</span>
+        <button className="kbd-btn" title="Command palette: tools, sites and actions" onClick={onPalette}>
+          {PALETTE_KEY}
+        </button>
+      </div>
+      <nav className="tool-list" aria-label="Tools">
+        <button className={`tool-item ${view.kind === 'tools' && !view.tool ? 'active' : ''}`} onClick={onTools}>
+          <ToolIcon path={GRID_ICON} size={16} />
+          <span>All tools</span>
+          <span className="tool-item-meta">{readyCount}</span>
+        </button>
+        {pinnedTools.map(
+          (t) =>
+            t && (
+              <button
+                key={t.id}
+                className={`tool-item ${view.kind === 'tools' && view.tool === t.id ? 'active' : ''}`}
+                onClick={() => onOpenTool(t.id)}
+              >
+                <ToolIcon path={t.icon} size={16} />
+                <span>{t.name}</span>
+              </button>
+            ),
         )}
       </nav>
       {router.status === 'error' && (

@@ -20,6 +20,7 @@ import { CodeIcon, DashboardIcon, DatabaseIcon, FolderIcon, GlobeIcon, TerminalI
 import { PluginsTab, updatesLabel } from './PluginsTab'
 import { wpUpdateFor } from '../../../shared/wp-version'
 import { FILE_MANAGER } from '../platform'
+import { SiteToolsTab } from './tools/SiteToolsTab'
 
 interface Props {
   site: Site
@@ -27,6 +28,8 @@ interface Props {
   run: Run
   onClone(): void
   onSaveBlueprint(): void
+  /** Opens a tool from the Tools area, set to this site. */
+  onOpenTool(tool: string): void
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -41,7 +44,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 const WEB_LABEL: Record<WebServer, string> = { nginx: 'nginx', apache: 'Apache', caddy: 'Caddy' }
 
-type Tab = 'overview' | 'plugins' | 'database' | 'logs' | 'backups' | 'settings'
+type Tab = 'overview' | 'plugins' | 'database' | 'logs' | 'backups' | 'tools' | 'settings'
 
 const TABS: Record<Tab, string> = {
   overview: 'Overview',
@@ -49,6 +52,7 @@ const TABS: Record<Tab, string> = {
   database: 'Database',
   logs: 'Logs',
   backups: 'Backups',
+  tools: 'Tools',
   settings: 'Settings',
 }
 
@@ -76,7 +80,7 @@ function useLatestWordPress(): string | undefined {
   return latest
 }
 
-export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props) {
+export function SiteDetail({ site, state, run, onClone, onSaveBlueprint, onOpenTool }: Props) {
   const [tab, setTab] = useState<Tab>('overview')
   const rt = state.runtime[site.id] ?? { status: 'stopped' }
   const busy = ['provisioning', 'starting', 'stopping', 'busy'].includes(rt.status)
@@ -261,6 +265,7 @@ export function SiteDetail({ site, state, run, onClone, onSaveBlueprint }: Props
           {tab === 'database' && <DatabaseTab site={site} run={run} />}
           {tab === 'logs' && <LogsTab site={site} run={run} />}
           {tab === 'backups' && <BackupsTab site={site} state={state} run={run} busy={busy} />}
+          {tab === 'tools' && <SiteToolsTab onOpen={onOpenTool} />}
           {tab === 'settings' && <SettingsTab site={site} state={state} run={run} busy={busy} />}
         </>
       )}

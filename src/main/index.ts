@@ -24,9 +24,16 @@ import type {
   PhpLimits,
   PullNewSiteInput,
   PullOptions,
+  SearchReplaceInput,
+  SerializedQuery,
+  SerializedRef,
   SiteChanges,
   WpressInfo,
 } from '../shared/types'
+import { searchReplace } from './tools/search-replace'
+import { convertSerialized, findSerialized, readSerialized, writeSerialized } from './tools/serialized'
+import { deleteWpConfig, readWpConfig, setWpConfig, shuffleSalts, undoWpConfig } from './tools/wp-config'
+import { deleteCron, listCron, runCron } from './tools/cron'
 import {
   blueprintFile,
   blueprintFromSite,
@@ -614,6 +621,48 @@ function registerIpc() {
     updateExtensions(manager, id, items, { backup: !!backup }),
   )
   handle('ext:active', (id: string, ref: ExtensionRef, on: boolean) => setExtensionActive(manager, id, ref, !!on))
+
+  // Tools (src/main/tools)
+  handle('tool:search-replace', (id: string, input: SearchReplaceInput) => searchReplace(manager, id, input))
+  handle('tool:serialized-read', (id: string, ref: SerializedRef) => readSerialized(manager, id, ref))
+  handle('tool:serialized-write', (id: string, ref: SerializedRef, json: string) =>
+    writeSerialized(manager, id, ref, json),
+  )
+  handle('tool:serialized-find', (id: string, q: SerializedQuery) => findSerialized(manager, id, q))
+  handle('tool:serialized-convert', (id: string, mode: 'decode' | 'encode', text: string) =>
+    convertSerialized(manager, id, mode, text),
+  )
+  handle('tool:config-read', (id: string) => readWpConfig(manager, id))
+  handle('tool:config-set', (id: string, name: string, value: string, raw: boolean) =>
+    setWpConfig(manager, id, name, value, !!raw),
+  )
+  handle('tool:config-delete', async (id: string, name: string) => {
+    const ok = await confirm(
+      `Remove ${name} from wp-config.php?`,
+      'A copy of the file is kept, so Undo puts it back.',
+      'Remove',
+    )
+    return ok ? deleteWpConfig(manager, id, name) : readWpConfig(manager, id)
+  })
+  handle('tool:config-salts', async (id: string) => {
+    const ok = await confirm(
+      'Make new keys and salts?',
+      'Everyone signed in to this site is signed out. One-click login keeps working.',
+      'Make new salts',
+    )
+    return ok ? shuffleSalts(manager, id) : readWpConfig(manager, id)
+  })
+  handle('tool:config-undo', (id: string) => undoWpConfig(manager, id))
+  handle('tool:cron-list', (id: string) => listCron(manager, id))
+  handle('tool:cron-run', (id: string, hook: string) => runCron(manager, id, hook))
+  handle('tool:cron-delete', async (id: string, hook: string) => {
+    const ok = await confirm(
+      `Delete every “${hook}” event?`,
+      'A database checkpoint is saved first. A plugin may schedule it again the next time it loads.',
+      'Delete',
+    )
+    return ok ? deleteCron(manager, id, hook) : listCron(manager, id)
+  })
   handle('settings:menu-bar', (opts: { show: boolean; keepRunning: boolean }) => {
     manager.settings.menuBar = !!opts?.show
     manager.settings.keepRunningInMenuBar = !!opts?.keepRunning

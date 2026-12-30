@@ -15,6 +15,16 @@ All notable changes to WP Dock are listed here. The format is based on
   site, and more.
 - **JSON tool.** Format, validate and minify JSON, with the line and column of any mistake, and convert
   JSON to CSV and CSV to JSON. Works on pasted text or a file, and nothing leaves your computer.
+- **Search & replace.** Swap a domain or any text across a site's database, with a preview of every
+  table and column that would change before anything is written. Serialized data stays valid, the
+  JSON-escaped form used by blocks can be included, and a checkpoint is saved first so it can be undone.
+- **Serialized data.** Find an option or meta value, edit it as JSON and save it back. Convert pasted
+  PHP `serialize()` text to JSON and back.
+- **wp-config & salts.** See and change the constants in `wp-config.php`, flip common switches, make new
+  salts, and undo the last change.
+- **Cron events.** See every scheduled event, run one now or delete it, and check that WP-Cron can run.
+- **AI tools** for Claude and other MCP clients: `preview_search_replace`, `search_replace`,
+  `list_cron_events`, `run_cron_event` and `delete_cron_event`.
 
 ## [0.4.0-beta.1] - 2026-12-20
 

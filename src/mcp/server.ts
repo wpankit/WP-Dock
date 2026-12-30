@@ -353,11 +353,86 @@ const TOOLS: Tool[] = [
     ),
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
+  {
+    name: 'preview_search_replace',
+    title: 'Preview a search & replace',
+    description:
+      "A dry run of a search & replace across a site's database: which tables and columns would change, how many rows, and up to 40 examples with context. Changes nothing. Serialized PHP values are unserialized first, so their lengths stay right. Show the user the result before search_replace.",
+    inputSchema: object(
+      {
+        site: SITE,
+        search: { type: 'string', description: 'The text to find, e.g. "http://old.test".' },
+        replace: { type: 'string', description: 'What to put in its place.' },
+        escaped: {
+          type: 'boolean',
+          description:
+            'Also replace the JSON-escaped form (http:\\/\\/old.test), as block attributes and JSON options store URLs. Default true.',
+        },
+        regex: {
+          type: 'boolean',
+          description: 'search is a PCRE regular expression, without delimiters. Default false.',
+        },
+        all_tables: {
+          type: 'boolean',
+          description: "Every table in the database, not only those with the site's table prefix. Default false.",
+        },
+        skip_guid: { type: 'boolean', description: 'Leave wp_posts.guid alone. Default true.' },
+      },
+      ['site', 'search', 'replace'],
+    ),
+    annotations: readOnly,
+  },
+  {
+    name: 'search_replace',
+    title: 'Search & replace',
+    description:
+      'Runs a search & replace across the database, with the same options as preview_search_replace (run that first). A database checkpoint is saved just before; restore_backup with the returned checkpoint id undoes it.',
+    inputSchema: object(
+      {
+        site: SITE,
+        search: { type: 'string' },
+        replace: { type: 'string' },
+        escaped: { type: 'boolean' },
+        regex: { type: 'boolean' },
+        all_tables: { type: 'boolean' },
+        skip_guid: { type: 'boolean' },
+      },
+      ['site', 'search', 'replace'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
+    name: 'list_cron_events',
+    title: 'List cron events',
+    description:
+      "A site's scheduled WP-Cron events (hook, next run, schedule, arguments), the schedules registered, and on a running site whether WordPress can reach its own wp-cron.php so events fire by themselves.",
+    inputSchema: object({ site: SITE }, ['site']),
+    annotations: readOnly,
+  },
+  {
+    name: 'run_cron_event',
+    title: 'Run a cron event now',
+    description:
+      'Runs every scheduled event with this hook now, as WP-Cron would, and returns its output. A database checkpoint is saved first.',
+    inputSchema: object({ site: SITE, hook: { type: 'string', description: 'The hook, from list_cron_events.' } }, [
+      'site',
+      'hook',
+    ]),
+    annotations: changes,
+  },
+  {
+    name: 'delete_cron_event',
+    title: 'Delete a cron event',
+    description:
+      'Unschedules every event with this hook (a database checkpoint is saved first). A plugin that schedules it on load will add it back. Only when the user asks.',
+    inputSchema: object({ site: SITE, hook: { type: 'string' } }, ['site', 'hook']),
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
 ]
 
 const INSTRUCTIONS = `WP Dock runs local WordPress sites on this ${isWin ? 'PC' : 'Mac'}, each with its own PHP, MySQL and web server.
 Start with list_sites: it gives each site's URL, status and wordpressRoot (the WordPress files, which you can read and edit directly).
-Use run_wp_cli for WordPress changes (plugins, themes, options, users, content, search-replace), query_database for read-only SQL, and read_log to debug errors (set_wp_debug turns on wp-content/debug.log).
+Use run_wp_cli for WordPress changes (plugins, themes, options, users, content), preview_search_replace then search_replace to swap text such as a domain across the database, list_cron_events / run_cron_event for scheduled tasks, query_database for read-only SQL, and read_log to debug errors (set_wp_debug turns on wp-content/debug.log).
 Make a backup with create_backup before risky changes, or checkpoint_database before changing data; restore_backup undoes either. list_plugins and update_plugins handle plugin and theme updates. Sites can only be deleted by the user, in the WP Dock app.
 WP Dock also keeps track of what this conversation changes on each site it names (files, and a database checkpoint before the first change): list_ai_changes shows it, and undo_ai_changes puts it all back when the user asks.
 list_abilities and run_ability use what a site's own plugins offer through the WordPress Abilities API. scaffold starts new plugins, blocks, themes and test setups.`

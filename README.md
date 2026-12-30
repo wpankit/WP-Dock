@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="https://github.com/wpankit/WP-Dock/releases/latest"><strong>Download for macOS</strong></a> ·
-  <a href="https://github.com/wpankit/WP-Dock/releases/tag/v0.4.0-beta.1"><strong>Download for Windows (beta)</strong></a> ·
+  <a href="https://github.com/wpankit/WP-Dock/releases/tag/v0.5.0"><strong>Download for Windows (beta)</strong></a> ·
   <a href="https://wpankit.com/wp-dock/">Website</a> ·
   <a href="#features">Features</a> ·
   <a href="#quick-start">Quick start</a> ·
@@ -183,8 +183,8 @@ the AI tools. Its downloads are the official Windows builds: PHP from windows.ph
 Oracle.
 
 - **Install:** download
-  [**WP-Dock-Setup-0.4.0-beta.1-x64.exe**](https://github.com/wpankit/WP-Dock/releases/download/v0.4.0-beta.1/WP-Dock-Setup-0.4.0-beta.1-x64.exe)
-  and run it. The [release page](https://github.com/wpankit/WP-Dock/releases/tag/v0.4.0-beta.1)
+  [**WP-Dock-Setup-0.5.0-x64.exe**](https://github.com/wpankit/WP-Dock/releases/download/v0.5.0/WP-Dock-Setup-0.5.0-x64.exe)
+  and run it. The [release page](https://github.com/wpankit/WP-Dock/releases/tag/v0.5.0)
   has the release notes and the file's SHA-256. It installs for your user only, without administrator
   rights. The installer isn't code-signed yet, so Windows SmartScreen warns the first time: click
   **More info**, then **Run anyway**.

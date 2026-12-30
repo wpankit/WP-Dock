@@ -1,6 +1,6 @@
 # WP Dock Tools: build plan
 
-Status: **approved 2026-12-29** with the proposed answers in section 7. Phase 0 is in review (PR #32); Phase 1 is in review, stacked on it. Mockup:
+Status: **approved 2026-12-29** with the proposed answers in section 7. Phases 0 and 1 are merged (PRs #32 and #33) and ship in 0.5.0. Mockup:
 [WP Dock Tools mockup](https://claude.ai/artifact/MLkRhfhsjkwgLoUNusQgDD).
 
 ## 1. What we're building, and why
